@@ -2017,6 +2017,17 @@
                 padding: 11px 12px !important;
             }
 
+            .kpi-modal-table tbody tr.kpi-date-group-row {
+                padding: 7px 10px !important;
+                background-color: var(--ivory-alt) !important;
+            }
+
+            .kpi-modal-table tbody tr.kpi-date-group-row td[colspan] {
+                padding: 0 !important;
+                align-items: stretch !important;
+                text-align: left !important;
+            }
+
             /* MOBILE CHART PRESENTATION MODAL & DASHBOARD CHARTS */
             .category-chart-split-grid {
                 grid-template-columns: minmax(0, 1fr) !important;

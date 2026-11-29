@@ -1099,95 +1099,123 @@
 
                     <div class="table-wrap kpi-modal-table-wrap" style="border: 1px solid var(--ivory-border); border-radius: 12px; max-height: 410px; overflow-y: auto; overflow-x: auto; -webkit-overflow-scrolling: touch;">
                         @php
-                            $compoundedKpiItems = $pData['items']->groupBy(function ($itemTx) {
-                                return $itemTx->type . '_title|' . ($itemTx->expense_category_id ?: 0) . '|' . preg_replace('/\s+/', ' ', strtolower(trim((string) $itemTx->title)));
-                            });
+                            $itemsByDate = $pData['items']->groupBy(fn ($itemTx) => $itemTx->transaction_date->toDateString());
                         @endphp
                         <table class="data-table kpi-modal-table">
                             <thead>
                                 <tr>
-                                    <th>Date &amp; Status</th>
+                                    <th>Time &amp; Status</th>
                                     <th>Item, Amount &amp; Merchant</th>
                                     <th>Category &amp; Method</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                @forelse($compoundedKpiItems as $cKey => $cGroup)
+                                @forelse($itemsByDate as $dateKey => $dayItems)
                                     @php
-                                        $itemTx = $cGroup->first();
-                                        $cCount = $cGroup->count();
-                                        $cTotal = $cGroup->sum(fn($x) => (float) $x->amount);
-                                        $cMethods = $cGroup->map(fn($x) => $x->paymentMethod?->name)->filter()->unique()->implode(', ') ?: '—';
-                                        $cDatesList = $cGroup->map(fn($x) => $x->transaction_date->format('d M') . ' (' . $user->currency . number_format((float)$x->amount, 2) . ')')->implode(' • ');
-                                        $cMin = $cGroup->min(fn($x) => (float) $x->amount);
-                                        $cMax = $cGroup->max(fn($x) => (float) $x->amount);
+                                        $dayCarbon = \Carbon\Carbon::parse($dateKey);
+                                        $dayTotal = $dayItems->sum(fn ($x) => (float) $x->amount);
+                                        $dayCount = $dayItems->count();
+                                        $dayIsIncome = $pKey === 'income';
+                                        $compoundedDayItems = $dayItems->groupBy(function ($itemTx) {
+                                            return $itemTx->type . '_title|' . ($itemTx->expense_category_id ?: 0) . '|' . preg_replace('/\s+/', ' ', strtolower(trim((string) $itemTx->title)));
+                                        });
                                     @endphp
-                                    <tr>
-                                        <td class="mono" style="white-space: nowrap; font-size: 11px;">
-                                            <strong>{{ $itemTx->transaction_date->format('d M Y') }}</strong>
-                                            @if($cCount > 1)
-                                                <div style="margin-top: 3px;">
-                                                    <span class="mono" style="font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 9999px; background-color: {{ $itemTx->type === 'income' ? 'var(--emerald-soft)' : 'var(--coral-soft)' }}; color: {{ $itemTx->type === 'income' ? 'var(--emerald-dark)' : 'var(--coral-dark)' }}; text-transform: uppercase;">
-                                                        {{ $cCount }}x
+                                    <tr class="kpi-date-group-row" style="background-color: var(--ivory-alt);">
+                                        <td colspan="3" style="padding: 8px 12px; border-bottom: 1px solid var(--ivory-border);">
+                                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; width: 100%;">
+                                                <div style="display: inline-flex; align-items: center; gap: 7px;">
+                                                    <span class="mono" style="font-size: 11.5px; font-weight: 800; color: var(--plum);">
+                                                        📅 {{ $dayCarbon->format('D, d M Y') }}
+                                                    </span>
+                                                    <span class="mono" style="font-size: 10px; font-weight: 700; padding: 1.5px 7px; border-radius: 9999px; background-color: #FFFFFF; border: 1px solid var(--ivory-border); color: var(--text-muted);">
+                                                        {{ $dayCount }} {{ $dayCount === 1 ? 'item' : 'items' }}
                                                     </span>
                                                 </div>
-                                            @else
-                                                <div style="font-size: 10px; color: var(--text-muted);">
-                                                    {{ $itemTx->transaction_time ? substr($itemTx->transaction_time, 0, 5) : '—' }}
-                                                </div>
-                                            @endif
-                                        </td>
-                                        <td>
-                                            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                                                <strong style="font-size: 12.5px; color: var(--text-dark);">{{ $itemTx->title }}</strong>
-                                                <button type="button"
-                                                        class="btn btn-ivory btn-sm"
-                                                        style="padding: 1.5px 7px; font-size: 10px; border-radius: 9999px;"
-                                                        title="Record '{{ $itemTx->title }}' again"
-                                                        onclick='closeKpiBreakdownModal(); repeatQuickTransaction(@json($itemTx));'>
-                                                    ↻ Repeat
-                                                </button>
-                                            </div>
-                                            @if($itemTx->merchant_or_source)
-                                                <div style="font-size: 11px; color: var(--text-muted);">{{ $itemTx->merchant_or_source }}</div>
-                                            @endif
-                                            <div style="display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-top: 3px;">
-                                                <span class="mono" style="font-weight: 800; font-size: 12.5px; color: {{ $itemTx->type === 'income' ? 'var(--emerald-dark)' : 'var(--coral-dark)' }};">
-                                                    {{ $itemTx->type === 'income' ? '+' : '-' }}{{ $user->currency }}{{ number_format($cTotal, 2) }}
+                                                <span class="mono" style="font-size: 11.5px; font-weight: 800; color: {{ $dayIsIncome ? 'var(--emerald-dark)' : 'var(--coral-dark)' }};">
+                                                    {{ $dayIsIncome ? '+' : '-' }}{{ $user->currency }}{{ number_format($dayTotal, 2) }}
                                                 </span>
-                                                @if($cCount > 1)
-                                                    <span class="mono" style="font-size: 10px; color: var(--text-muted); font-weight: 600;">
-                                                        @if(abs($cMax - $cMin) > 0.005)
-                                                            ({{ $cCount }}x • {{ $user->currency }}{{ number_format($cMin, 2) }} – {{ $user->currency }}{{ number_format($cMax, 2) }})
-                                                        @else
-                                                            ({{ $cCount }}x • {{ $user->currency }}{{ number_format($cMin, 2) }} each)
-                                                        @endif
-                                                    </span>
-                                                @endif
-                                            </div>
-                                            @if($cCount > 1)
-                                                <div class="mono" style="font-size: 9.5px; color: var(--blue); margin-top: 2px;">
-                                                    {{ $cDatesList }}
-                                                </div>
-                                            @endif
-                                        </td>
-                                        <td>
-                                            <div>
-                                                <span class="cat-badge" style="background-color: var(--ivory-alt); white-space: normal; line-height: 1.25;">
-                                                    <span class="cat-swatch" style="background-color: {{ $itemTx->category?->color ?? '#2D9F78' }};"></span>
-                                                    <span>{{ $itemTx->category?->name ?? 'General' }}</span>
-                                                </span>
-                                            </div>
-                                            @if($itemTx->subcategory)
-                                                <div style="font-size: 10.5px; color: var(--text-muted); margin-top: 2px; padding-left: 4px;">
-                                                    ↳ {{ $itemTx->subcategory->name }}
-                                                </div>
-                                            @endif
-                                            <div style="font-size: 11px; color: var(--text-muted); margin-top: 3px; padding-left: 4px;">
-                                                Method: <strong style="color: var(--text-dark); font-weight: 600;">{{ $cMethods }}</strong>
                                             </div>
                                         </td>
                                     </tr>
+                                    @foreach($compoundedDayItems as $cKey => $cGroup)
+                                        @php
+                                            $itemTx = $cGroup->first();
+                                            $cCount = $cGroup->count();
+                                            $cTotal = $cGroup->sum(fn ($x) => (float) $x->amount);
+                                            $cMethods = $cGroup->map(fn ($x) => $x->paymentMethod?->name)->filter()->unique()->implode(', ') ?: '—';
+                                            $cTimesList = $cGroup->map(fn ($x) => $x->transaction_time ? substr($x->transaction_time, 0, 5) : '—')->implode(' • ');
+                                            $cTimeBreakdown = $cGroup->map(fn ($x) => ($x->transaction_time ? substr($x->transaction_time, 0, 5) : '—') . ' (' . $user->currency . number_format((float) $x->amount, 2) . ')')->implode(' • ');
+                                            $cMin = $cGroup->min(fn ($x) => (float) $x->amount);
+                                            $cMax = $cGroup->max(fn ($x) => (float) $x->amount);
+                                        @endphp
+                                        <tr>
+                                            <td class="mono" style="white-space: nowrap; font-size: 11.5px;">
+                                                @if($cCount > 1)
+                                                    <strong style="color: var(--text-dark);">{{ $itemTx->transaction_time ? substr($itemTx->transaction_time, 0, 5) : '—' }}</strong>
+                                                    <div style="margin-top: 3px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+                                                        <span class="mono" style="font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 9999px; background-color: {{ $itemTx->type === 'income' ? 'var(--emerald-soft)' : 'var(--coral-soft)' }}; color: {{ $itemTx->type === 'income' ? 'var(--emerald-dark)' : 'var(--coral-dark)' }}; text-transform: uppercase;">
+                                                            {{ $cCount }}x
+                                                        </span>
+                                                    </div>
+                                                @else
+                                                    <strong style="color: var(--text-dark);">{{ $itemTx->transaction_time ? substr($itemTx->transaction_time, 0, 5) : '—' }}</strong>
+                                                    <div style="font-size: 9.5px; color: var(--text-muted); margin-top: 2px;">
+                                                        {{ $itemTx->type === 'income' ? 'Inflow' : 'Outflow' }}
+                                                    </div>
+                                                @endif
+                                            </td>
+                                            <td>
+                                                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                                    <strong style="font-size: 12.5px; color: var(--text-dark);">{{ $itemTx->title }}</strong>
+                                                    <button type="button"
+                                                            class="btn btn-ivory btn-sm"
+                                                            style="padding: 1.5px 7px; font-size: 10px; border-radius: 9999px;"
+                                                            title="Record '{{ $itemTx->title }}' again"
+                                                            onclick='closeKpiBreakdownModal(); repeatQuickTransaction(@json($itemTx));'>
+                                                        ↻ Repeat
+                                                    </button>
+                                                </div>
+                                                @if($itemTx->merchant_or_source)
+                                                    <div style="font-size: 11px; color: var(--text-muted);">{{ $itemTx->merchant_or_source }}</div>
+                                                @endif
+                                                <div style="display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-top: 3px;">
+                                                    <span class="mono" style="font-weight: 800; font-size: 12.5px; color: {{ $itemTx->type === 'income' ? 'var(--emerald-dark)' : 'var(--coral-dark)' }};">
+                                                        {{ $itemTx->type === 'income' ? '+' : '-' }}{{ $user->currency }}{{ number_format($cTotal, 2) }}
+                                                    </span>
+                                                    @if($cCount > 1)
+                                                        <span class="mono" style="font-size: 10px; color: var(--text-muted); font-weight: 600;">
+                                                            @if(abs($cMax - $cMin) > 0.005)
+                                                                ({{ $cCount }}x • {{ $user->currency }}{{ number_format($cMin, 2) }} – {{ $user->currency }}{{ number_format($cMax, 2) }})
+                                                            @else
+                                                                ({{ $cCount }}x • {{ $user->currency }}{{ number_format($cMin, 2) }} each)
+                                                            @endif
+                                                        </span>
+                                                    @endif
+                                                </div>
+                                                @if($cCount > 1)
+                                                    <div class="mono" style="font-size: 9.5px; color: var(--blue); margin-top: 2px;">
+                                                        {{ $cTimeBreakdown }}
+                                                    </div>
+                                                @endif
+                                            </td>
+                                            <td>
+                                                <div>
+                                                    <span class="cat-badge" style="background-color: var(--ivory-alt); white-space: normal; line-height: 1.25;">
+                                                        <span class="cat-swatch" style="background-color: {{ $itemTx->category?->color ?? '#2D9F78' }};"></span>
+                                                        <span>{{ $itemTx->category?->name ?? 'General' }}</span>
+                                                    </span>
+                                                </div>
+                                                @if($itemTx->subcategory)
+                                                    <div style="font-size: 10.5px; color: var(--text-muted); margin-top: 2px; padding-left: 4px;">
+                                                        ↳ {{ $itemTx->subcategory->name }}
+                                                    </div>
+                                                @endif
+                                                <div style="font-size: 11px; color: var(--text-muted); margin-top: 3px; padding-left: 4px;">
+                                                    Method: <strong style="color: var(--text-dark); font-weight: 600;">{{ $cMethods }}</strong>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    @endforeach
                                 @empty
                                     <tr>
                                         <td colspan="3" style="text-align: center; padding: 28px; color: var(--text-muted);">
