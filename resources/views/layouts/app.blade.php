@@ -1899,6 +1899,102 @@
                 text-align: center;
             }
 
+            /* GLOBAL ZERO-DRAG MOBILE RESPONSIVE TABLES (ALL .data-table ACROSS THE APP) */
+            .table-wrap {
+                overflow-x: hidden !important;
+                max-width: 100% !important;
+                touch-action: pan-y;
+            }
+
+            .data-table {
+                display: block !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
+            }
+
+            .data-table thead {
+                display: none !important;
+            }
+
+            .data-table tbody,
+            .data-table tfoot {
+                display: block !important;
+                width: 100% !important;
+            }
+
+            .data-table tbody tr,
+            .data-table tfoot tr {
+                display: flex !important;
+                flex-direction: column !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                box-sizing: border-box !important;
+                padding: 10px 12px !important;
+                gap: 6px !important;
+                border-bottom: 1.5px solid var(--ivory-border) !important;
+                background-color: #FFFFFF;
+            }
+
+            .data-table tbody tr:last-child {
+                border-bottom: none !important;
+            }
+
+            .theme-plum .data-table tbody tr,
+            .theme-charcoal .data-table tbody tr {
+                background-color: transparent !important;
+                border-bottom-color: var(--charcoal-border) !important;
+            }
+
+            .data-table tbody td,
+            .data-table tfoot td {
+                display: flex !important;
+                flex-direction: column !important;
+                align-items: flex-start !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
+                box-sizing: border-box !important;
+                padding: 3px 0 !important;
+                border-bottom: none !important;
+                text-align: left !important;
+                white-space: normal !important;
+                word-break: break-word !important;
+                overflow-wrap: anywhere !important;
+            }
+
+            .data-table tbody td[data-label]:not([colspan])::before {
+                content: attr(data-label);
+                display: block;
+                font-size: 9.5px;
+                font-weight: 800;
+                text-transform: uppercase;
+                letter-spacing: 0.05em;
+                color: var(--text-muted);
+                margin-bottom: 2px;
+                line-height: 1.2;
+            }
+
+            .theme-plum .data-table tbody td[data-label]:not([colspan])::before,
+            .theme-charcoal .data-table tbody td[data-label]:not([colspan])::before {
+                color: var(--text-on-dark-muted);
+            }
+
+            .data-table tbody td[colspan] {
+                align-items: center !important;
+                text-align: center !important;
+                padding: 16px 8px !important;
+            }
+
+            .data-table tbody td > div,
+            .data-table tbody td > span,
+            .data-table tbody td .cat-badge {
+                max-width: 100% !important;
+                white-space: normal !important;
+                flex-wrap: wrap !important;
+                justify-content: flex-start !important;
+            }
+
             /* KPI PERIOD ITEMS BREAKDOWN MODAL MOBILE FIT (NO HORIZONTAL DRIFT) */
             .kpi-modal-summary-grid {
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
@@ -1912,9 +2008,13 @@
                 border-top: 1px solid var(--ivory-border);
             }
 
-            .kpi-modal-table th,
-            .kpi-modal-table td {
-                padding: 9px 8px !important;
+            .kpi-modal-table-wrap {
+                overflow-x: hidden !important;
+                touch-action: pan-y !important;
+            }
+
+            .kpi-modal-table tbody tr {
+                padding: 11px 12px !important;
             }
 
             /* MOBILE CHART PRESENTATION MODAL & DASHBOARD CHARTS */
@@ -3990,6 +4090,28 @@
             wrapper.appendChild(menu);
         });
     }
+
+    // Automatically populate data-label attributes on every .data-table cell for zero-drag mobile card rows
+    function initResponsiveDataTables() {
+        document.querySelectorAll('table.data-table').forEach(function (table) {
+            const headers = Array.from(table.querySelectorAll('thead th')).map(function (th) {
+                return th.textContent.replace(/\s+/g, ' ').trim();
+            });
+            if (!headers.length) return;
+
+            table.querySelectorAll('tbody tr').forEach(function (row) {
+                const cells = Array.from(row.children).filter(el => el.tagName === 'TD');
+                cells.forEach(function (td, idx) {
+                    if (td.hasAttribute('colspan')) return;
+                    if (!td.getAttribute('data-label') && headers[idx]) {
+                        td.setAttribute('data-label', headers[idx]);
+                    }
+                });
+            });
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', initResponsiveDataTables);
 
     // Keyboard shortcut 'N' to open quick transaction modal, '[' to toggle sidebar
     document.addEventListener('keydown', function (e) {

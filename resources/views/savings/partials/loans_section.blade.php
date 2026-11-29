@@ -41,7 +41,7 @@
                 </button>
             </div>
         @else
-            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 16px;">
                 @foreach($savingsLoans as $loan)
                     @php
                         $isRepaid = $loan->status === 'repaid';
