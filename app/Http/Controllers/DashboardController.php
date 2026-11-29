@@ -6,7 +6,9 @@ use App\Models\AppNotification;
 use App\Models\Budget;
 use App\Models\ExpenseCategory;
 use App\Models\PaymentMethod;
+use App\Models\RecurringInstallment;
 use App\Models\RecurringTransaction;
+use App\Models\SavingsLoan;
 use App\Models\Transaction;
 use App\Services\SpendingInsightsService;
 use App\Services\UnifiedFinancialEngine;
@@ -106,6 +108,19 @@ class DashboardController extends Controller
             ->limit(5)
             ->get();
 
+        $partialInstallments = RecurringInstallment::with(['recurringTransaction.category', 'recurringTransaction.paymentMethod'])
+            ->where('user_id', $user->id)
+            ->where('status', 'partial')
+            ->where('remaining_amount', '>', 0)
+            ->orderBy('due_date')
+            ->get();
+
+        $activeSavingsLoans = SavingsLoan::where('user_id', $user->id)
+            ->where('status', '!=', 'repaid')
+            ->where('remaining_amount', '>', 0)
+            ->orderBy('due_date')
+            ->get();
+
         $categories = ExpenseCategory::with('subcategories')
             ->where('user_id', $user->id)
             ->orderBy('sort_order')
@@ -137,6 +152,8 @@ class DashboardController extends Controller
             'kpiIncomeMonth',
             'activeBudget',
             'upcomingRecurring',
+            'partialInstallments',
+            'activeSavingsLoans',
             'categories',
             'paymentMethods',
             'notifications'

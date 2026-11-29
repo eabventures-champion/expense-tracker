@@ -7,7 +7,9 @@ use App\Models\BudgetCategory;
 use App\Models\ExpenseCategory;
 use App\Models\FinancialGoal;
 use App\Models\PaymentMethod;
+use App\Models\RecurringInstallment;
 use App\Models\RecurringTransaction;
+use App\Models\SavingsLoan;
 use App\Models\SavingsRecord;
 use App\Models\Transaction;
 use App\Services\UnifiedFinancialEngine;
@@ -189,9 +191,16 @@ class PlanningController extends Controller
     {
         $user = $this->currentUser();
 
-        $recurringList = RecurringTransaction::with(['category', 'subcategory', 'paymentMethod'])
+        $recurringList = RecurringTransaction::with(['category', 'subcategory', 'paymentMethod', 'partialInstallments'])
             ->where('user_id', $user->id)
             ->orderBy('next_due_date')
+            ->get();
+
+        $partialInstallments = RecurringInstallment::with(['recurringTransaction.category', 'recurringTransaction.subcategory', 'recurringTransaction.paymentMethod'])
+            ->where('user_id', $user->id)
+            ->where('status', 'partial')
+            ->where('remaining_amount', '>', 0)
+            ->orderBy('due_date')
             ->get();
 
         // Calculate monthly equivalent commitment across frequencies
@@ -217,6 +226,7 @@ class PlanningController extends Controller
         return view('recurring.index', compact(
             'user',
             'recurringList',
+            'partialInstallments',
             'monthlyCommitmentTotal',
             'categories',
             'paymentMethods'
@@ -296,65 +306,269 @@ class PlanningController extends Controller
 
     /**
      * Controlled Recurring Execution Mechanism:
-     * Explicitly posts the installment into `transactions` (either on its scheduled due date or today's date)
-     * and advances `next_due_date` without duplicate firing.
+     * Explicitly posts the installment (full or partial) into `transactions`
+     * (either on its scheduled due date or today's date) and advances `next_due_date`
+     * so the next cycle is always scheduled—even when the current cycle is partly paid.
      */
     public function processRecurringNow(Request $request, RecurringTransaction $recurring)
     {
         $user = $this->currentUser();
         abort_if($recurring->user_id !== $user->id, 403);
 
-        $postMode = $request->input('post_mode', 'due_date'); // 'due_date' or 'today'
+        $scheduledFloat = round((float) $recurring->amount, 2);
+        $validated = $request->validate([
+            'post_mode' => ['nullable', 'in:due_date,today'],
+            'paid_amount' => ['nullable', 'numeric', 'min:0.01', 'max:' . number_format($scheduledFloat, 2, '.', '')],
+            'expected_due_date' => ['nullable', 'date'],
+        ]);
 
-        DB::transaction(function () use ($recurring, $user, $postMode) {
-            $dueDate = $recurring->next_due_date->copy();
-            $effectiveDate = $postMode === 'today' ? now() : $dueDate->copy();
+        $postMode = $validated['post_mode'] ?? 'due_date';
+        $scheduledAmount = number_format($scheduledFloat, 2, '.', '');
+        $paidAmount = isset($validated['paid_amount'])
+            ? number_format((float) $validated['paid_amount'], 2, '.', '')
+            : $scheduledAmount;
+        $remainingAmount = UnifiedFinancialEngine::sub($scheduledAmount, $paidAmount);
+        $isPartial = (float) $remainingAmount > 0.00;
 
-            // Prevent duplicate execution for the same effective date
-            $alreadyRecorded = Transaction::where('user_id', $user->id)
-                ->where('recurring_transaction_id', $recurring->id)
-                ->whereDate('transaction_date', $effectiveDate->toDateString())
-                ->exists();
+        $dueDateLabel = '';
+        $nextDueLabel = '';
+        $skippedDuplicate = false;
 
-            if (!$alreadyRecorded) {
-                Transaction::create([
-                    'user_id' => $user->id,
-                    'expense_category_id' => $recurring->expense_category_id,
-                    'expense_subcategory_id' => $recurring->expense_subcategory_id,
-                    'payment_method_id' => $recurring->payment_method_id,
-                    'recurring_transaction_id' => $recurring->id,
-                    'title' => $recurring->title,
-                    'type' => $recurring->type,
-                    'income_source' => $recurring->type === 'income' ? ($recurring->category?->name ?? $recurring->title) : null,
-                    'amount' => $recurring->amount,
-                    'currency' => $user->currency,
-                    'transaction_date' => $effectiveDate->toDateString(),
-                    'transaction_time' => now()->format('H:i:s'),
-                    'merchant_or_source' => $recurring->category?->name ?? 'Scheduled Commitment',
-                    'reference_code' => 'RC-' . strtoupper(Str::random(7)),
-                    'is_recurring' => true,
-                    'recurring_frequency' => $recurring->frequency,
-                    'notes' => 'Processed from recurring schedule #' . $recurring->id . ($postMode === 'today' ? ' (Posted Today)' : ''),
-                ]);
+        DB::transaction(function () use (
+            $recurring,
+            $user,
+            $postMode,
+            $scheduledAmount,
+            $paidAmount,
+            $remainingAmount,
+            $isPartial,
+            $validated,
+            &$dueDateLabel,
+            &$nextDueLabel,
+            &$skippedDuplicate
+        ) {
+            $lockedRecurring = RecurringTransaction::where('id', $recurring->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $dueDate = $lockedRecurring->next_due_date->copy();
+            $dueDateLabel = $dueDate->format('d M Y');
+
+            // Prevent accidental double-click posting for the same scheduled cycle
+            if (!empty($validated['expected_due_date']) && $validated['expected_due_date'] !== $dueDate->toDateString()) {
+                $skippedDuplicate = true;
+                return;
             }
 
+            $effectiveDate = $postMode === 'today' ? now() : $dueDate->copy();
+            $installmentId = null;
+
+            if ($isPartial) {
+                $installment = RecurringInstallment::create([
+                    'user_id' => $user->id,
+                    'recurring_transaction_id' => $lockedRecurring->id,
+                    'due_date' => $dueDate->toDateString(),
+                    'scheduled_amount' => $scheduledAmount,
+                    'paid_amount' => $paidAmount,
+                    'remaining_amount' => $remainingAmount,
+                    'status' => 'partial',
+                    'last_paid_date' => $effectiveDate->toDateString(),
+                    'notes' => "Partial payment started on {$effectiveDate->format('d M Y')}",
+                ]);
+                $installmentId = $installment->id;
+
+                $txNotes = "Partial payment for {$lockedRecurring->title} (Due {$dueDateLabel}): Paid {$user->currency}"
+                    . number_format((float) $paidAmount, 2)
+                    . " of {$user->currency}" . number_format((float) $scheduledAmount, 2)
+                    . " • Remaining {$user->currency}" . number_format((float) $remainingAmount, 2);
+            } else {
+                $txNotes = 'Processed from recurring schedule #' . $lockedRecurring->id
+                    . " (Due {$dueDateLabel})"
+                    . ($postMode === 'today' ? ' (Posted Today)' : '');
+            }
+
+            Transaction::create([
+                'user_id' => $user->id,
+                'expense_category_id' => $lockedRecurring->expense_category_id,
+                'expense_subcategory_id' => $lockedRecurring->expense_subcategory_id,
+                'payment_method_id' => $lockedRecurring->payment_method_id,
+                'recurring_transaction_id' => $lockedRecurring->id,
+                'recurring_installment_id' => $installmentId,
+                'title' => $lockedRecurring->title,
+                'type' => $lockedRecurring->type,
+                'income_source' => $lockedRecurring->type === 'income' ? ($lockedRecurring->category?->name ?? $lockedRecurring->title) : null,
+                'amount' => $paidAmount,
+                'currency' => $user->currency,
+                'transaction_date' => $effectiveDate->toDateString(),
+                'transaction_time' => now()->format('H:i:s'),
+                'merchant_or_source' => $lockedRecurring->category?->name ?? 'Scheduled Commitment',
+                'reference_code' => 'RC-' . strtoupper(Str::random(7)),
+                'is_recurring' => true,
+                'recurring_frequency' => $lockedRecurring->frequency,
+                'notes' => $txNotes,
+            ]);
+
+            // Always advance next_due_date so the next cycle is scheduled even when partly paid
             $baseDateForNext = $postMode === 'today' && $dueDate->isPast() ? $effectiveDate : $dueDate;
-            $nextDue = match ($recurring->frequency) {
+            $nextDue = match ($lockedRecurring->frequency) {
                 'daily' => $baseDateForNext->copy()->addDay(),
                 'weekly' => $baseDateForNext->copy()->addWeek(),
                 'quarterly' => $baseDateForNext->copy()->addMonthsNoOverflow(3),
                 'yearly' => $baseDateForNext->copy()->addYear(),
                 default => $baseDateForNext->copy()->addMonthNoOverflow(),
             };
+            $nextDueLabel = $nextDue->format('d M Y');
 
-            $recurring->update([
+            $lockedRecurring->update([
                 'last_processed_date' => $effectiveDate->toDateString(),
                 'next_due_date' => $nextDue->toDateString(),
             ]);
         });
 
+        if ($skippedDuplicate) {
+            return back()->with('success', "This scheduled cycle for '{$recurring->title}' was already processed.");
+        }
+
+        if ($isPartial) {
+            return back()->with(
+                'success',
+                "Partial payment of {$user->currency}" . number_format((float) $paidAmount, 2)
+                . " posted for '{$recurring->title}' (Due {$dueDateLabel}). "
+                . "Remaining balance: {$user->currency}" . number_format((float) $remainingAmount, 2)
+                . ". Next cycle scheduled for {$nextDueLabel}."
+            );
+        }
+
         $dateLabel = $postMode === 'today' ? now()->format('d M Y') . ' (Today)' : 'its scheduled due date';
-        return back()->with('success', "Recurring installment recorded into transaction ledger for {$dateLabel} and next due date advanced.");
+        return back()->with('success', "Recurring installment recorded into transaction ledger for {$dateLabel} and next due date advanced to {$nextDueLabel}.");
+    }
+
+    /**
+     * Pay part or all of the remaining balance on an already partially paid recurring installment.
+     * Does NOT advance `next_due_date` again since the next cycle was already scheduled.
+     */
+    public function payRecurringInstallment(Request $request, RecurringInstallment $installment)
+    {
+        $user = $this->currentUser();
+        abort_if($installment->user_id !== $user->id, 403);
+
+        if ($installment->status === 'paid' || (float) $installment->remaining_amount <= 0) {
+            return back()->with('success', 'This installment balance is already fully settled.');
+        }
+
+        $remainingFloat = round((float) $installment->remaining_amount, 2);
+        $validated = $request->validate([
+            'paid_amount' => ['nullable', 'numeric', 'min:0.01', 'max:' . number_format($remainingFloat, 2, '.', '')],
+            'post_mode' => ['nullable', 'in:today,due_date'],
+        ]);
+
+        $postMode = $validated['post_mode'] ?? 'today';
+        $payNow = isset($validated['paid_amount'])
+            ? number_format((float) $validated['paid_amount'], 2, '.', '')
+            : number_format($remainingFloat, 2, '.', '');
+
+        $newPaidTotal = '0.00';
+        $newRemaining = '0.00';
+        $isSettled = false;
+        $title = $installment->recurringTransaction?->title ?? 'Recurring Bill';
+        $dueDateLabel = $installment->due_date->format('d M Y');
+
+        DB::transaction(function () use (
+            $installment,
+            $user,
+            $postMode,
+            $payNow,
+            &$newPaidTotal,
+            &$newRemaining,
+            &$isSettled,
+            &$title
+        ) {
+            $locked = RecurringInstallment::with('recurringTransaction.category')
+                ->where('id', $installment->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->status === 'paid' || (float) $locked->remaining_amount <= 0) {
+                $isSettled = true;
+                return;
+            }
+
+            $recurring = $locked->recurringTransaction;
+            $title = $recurring?->title ?? 'Recurring Bill';
+            $effectiveDate = $postMode === 'due_date' ? $locked->due_date->copy() : now();
+
+            $actualPay = min((float) $payNow, (float) $locked->remaining_amount);
+            $actualPayStr = number_format($actualPay, 2, '.', '');
+
+            $newPaidTotal = UnifiedFinancialEngine::add($locked->paid_amount, $actualPayStr);
+            $newRemaining = UnifiedFinancialEngine::sub($locked->scheduled_amount, $newPaidTotal);
+            if ((float) $newRemaining <= 0.00) {
+                $newRemaining = '0.00';
+                $isSettled = true;
+            }
+
+            $dueLabel = $locked->due_date->format('d M Y');
+            $txNotes = $isSettled
+                ? "Final balance settled for {$title} (Due {$dueLabel}): Paid {$user->currency}"
+                    . number_format((float) $actualPayStr, 2)
+                    . " (Total {$user->currency}" . number_format((float) $newPaidTotal, 2)
+                    . " / {$user->currency}" . number_format((float) $locked->scheduled_amount, 2) . ")"
+                : "Partial payment for {$title} (Due {$dueLabel}): Paid {$user->currency}"
+                    . number_format((float) $actualPayStr, 2)
+                    . " (Total Paid {$user->currency}" . number_format((float) $newPaidTotal, 2)
+                    . " / {$user->currency}" . number_format((float) $locked->scheduled_amount, 2)
+                    . " • Remaining {$user->currency}" . number_format((float) $newRemaining, 2) . ")";
+
+            Transaction::create([
+                'user_id' => $user->id,
+                'expense_category_id' => $recurring?->expense_category_id,
+                'expense_subcategory_id' => $recurring?->expense_subcategory_id,
+                'payment_method_id' => $recurring?->payment_method_id,
+                'recurring_transaction_id' => $locked->recurring_transaction_id,
+                'recurring_installment_id' => $locked->id,
+                'title' => $title,
+                'type' => $recurring?->type ?? 'expense',
+                'income_source' => ($recurring?->type === 'income') ? ($recurring?->category?->name ?? $title) : null,
+                'amount' => $actualPayStr,
+                'currency' => $user->currency,
+                'transaction_date' => $effectiveDate->toDateString(),
+                'transaction_time' => now()->format('H:i:s'),
+                'merchant_or_source' => $recurring?->category?->name ?? 'Scheduled Commitment',
+                'reference_code' => 'RC-' . strtoupper(Str::random(7)),
+                'is_recurring' => true,
+                'recurring_frequency' => $recurring?->frequency,
+                'notes' => $txNotes,
+            ]);
+
+            $locked->update([
+                'paid_amount' => $newPaidTotal,
+                'remaining_amount' => $newRemaining,
+                'status' => $isSettled ? 'paid' : 'partial',
+                'last_paid_date' => $effectiveDate->toDateString(),
+            ]);
+
+            if ($recurring) {
+                $recurring->update([
+                    'last_processed_date' => $effectiveDate->toDateString(),
+                ]);
+            }
+        });
+
+        if ($isSettled) {
+            return back()->with(
+                'success',
+                "Balance of {$user->currency}" . number_format((float) $payNow, 2)
+                . " posted! '{$title}' (Due {$dueDateLabel}) is now fully settled."
+            );
+        }
+
+        return back()->with(
+            'success',
+            "Partial payment of {$user->currency}" . number_format((float) $payNow, 2)
+            . " posted for '{$title}' (Due {$dueDateLabel}). Total paid: {$user->currency}"
+            . number_format((float) $newPaidTotal, 2)
+            . " • Remaining: {$user->currency}" . number_format((float) $newRemaining, 2) . "."
+        );
     }
 
     public function destroyRecurring(RecurringTransaction $recurring)
@@ -397,10 +611,24 @@ class PlanningController extends Controller
             ->get();
         $paymentMethods = PaymentMethod::where('user_id', $user->id)->get();
 
+        $savingsLoans = SavingsLoan::with(['sources.financialGoal', 'events', 'expenseTransaction.category', 'paymentMethod'])
+            ->where('user_id', $user->id)
+            ->orderByRaw("CASE WHEN status = 'repaid' THEN 1 ELSE 0 END")
+            ->orderBy('due_date')
+            ->get();
+
+        $activeSavingsLoansCount = $savingsLoans->where('status', '!=', 'repaid')->count();
+        $totalActiveLoanBalance = $savingsLoans->where('status', '!=', 'repaid')->sum(fn ($l) => (float) $l->remaining_amount);
+        $overdueSavingsLoansCount = $savingsLoans->filter(fn ($l) => $l->is_overdue)->count();
+
         return view('savings.index', compact(
             'user',
             'goals',
             'savingsRecords',
+            'savingsLoans',
+            'activeSavingsLoansCount',
+            'totalActiveLoanBalance',
+            'overdueSavingsLoansCount',
             'totalExplicitSavings',
             'thisMonthSavings',
             'thisMonthIncomeFundedSavings',

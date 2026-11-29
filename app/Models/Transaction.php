@@ -14,6 +14,7 @@ class Transaction extends Model
         'expense_subcategory_id',
         'payment_method_id',
         'recurring_transaction_id',
+        'recurring_installment_id',
         'title',
         'type',
         'income_source',
@@ -57,6 +58,11 @@ class Transaction extends Model
     public function recurringTransaction(): BelongsTo
     {
         return $this->belongsTo(RecurringTransaction::class);
+    }
+
+    public function recurringInstallment(): BelongsTo
+    {
+        return $this->belongsTo(RecurringInstallment::class);
     }
 
     public function receipts(): HasMany

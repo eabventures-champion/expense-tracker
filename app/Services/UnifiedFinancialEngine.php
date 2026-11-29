@@ -4,11 +4,13 @@ namespace App\Services;
 
 use App\Models\Budget;
 use App\Models\ExpenseCategory;
+use App\Models\SavingsLoan;
 use App\Models\SavingsRecord;
 use App\Models\Transaction;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 class UnifiedFinancialEngine
 {
@@ -310,6 +312,40 @@ class UnifiedFinancialEngine
     }
 
     /**
+     * Sum Savings Vault Loan principal inflows disbursed within a period.
+     * Any portion expensed immediately offsets via Transactions; any unexpensed remainder
+     * stays in Monthly Net Balance for future spending.
+     */
+    public function sumSavingsLoanInflows(int $userId, string $startDate, string $endDate): string
+    {
+        if (!Schema::hasTable('savings_loans')) {
+            return '0.00';
+        }
+
+        $total = (float) SavingsLoan::where('user_id', $userId)
+            ->whereBetween('borrowed_date', [$startDate, $endDate])
+            ->sum('principal_amount');
+
+        return number_format($total, 2, '.', '');
+    }
+
+    /**
+     * Sum the unexpensed Savings Loan remainder explicitly routed into Monthly Net Balance.
+     */
+    public function sumSavingsLoanAddedToBalance(int $userId, string $startDate, string $endDate): string
+    {
+        if (!Schema::hasTable('savings_loans') || !Schema::hasColumn('savings_loans', 'added_to_monthly_balance')) {
+            return '0.00';
+        }
+
+        $total = (float) SavingsLoan::where('user_id', $userId)
+            ->whereBetween('borrowed_date', [$startDate, $endDate])
+            ->sum('added_to_monthly_balance');
+
+        return number_format($total, 2, '.', '');
+    }
+
+    /**
      * Build the 8 primary Dashboard Financial Summary indicators with previous-period comparisons.
      */
     public function getExecutiveSummary(User $user, ?Carbon $referenceDate = null): array
@@ -365,12 +401,15 @@ class UnifiedFinancialEngine
         $incomeFundedSavingsThisMonth = $this->sumIncomeFundedSavings($user->id, $monthStart, $monthEnd);
         $incomeFundedSavingsLastMonth = $this->sumIncomeFundedSavings($user->id, $prevMonthStart, $prevMonthEnd);
         $freeCapitalSavingsThisMonth = $this->sumFreeCapitalSavings($user->id, $monthStart, $monthEnd);
+        $savingsLoanInflowsThisMonth = $this->sumSavingsLoanInflows($user->id, $monthStart, $monthEnd);
+        $savingsLoanInflowsLastMonth = $this->sumSavingsLoanInflows($user->id, $prevMonthStart, $prevMonthEnd);
+        $savingsLoanAddedToBalanceThisMonth = $this->sumSavingsLoanAddedToBalance($user->id, $monthStart, $monthEnd);
 
-        // 6. Current Balance (Net Cash Flow This Month = Monthly Income - Monthly Expenses - Income-Funded Savings)
+        // 6. Current Balance (Net Cash Flow This Month = Monthly Income + Savings Loan Inflows - Monthly Expenses - Income-Funded Savings)
         $grossBalanceThisMonth = self::sub($incomeThisMonth, $expensesThisMonth);
         $grossBalancePrevMonth = self::sub($incomeLastMonth, $expensesLastMonth);
-        $netCashFlowMonth = self::sub($grossBalanceThisMonth, $incomeFundedSavingsThisMonth);
-        $netCashFlowPrevMonth = self::sub($grossBalancePrevMonth, $incomeFundedSavingsLastMonth);
+        $netCashFlowMonth = self::add(self::sub($grossBalanceThisMonth, $incomeFundedSavingsThisMonth), $savingsLoanInflowsThisMonth);
+        $netCashFlowPrevMonth = self::add(self::sub($grossBalancePrevMonth, $incomeFundedSavingsLastMonth), $savingsLoanInflowsLastMonth);
 
         // 8. Monthly Budget Remaining
         $activeBudget = Budget::where('user_id', $user->id)
@@ -423,6 +462,8 @@ class UnifiedFinancialEngine
                     'gross_before_savings' => $grossBalanceThisMonth,
                     'income_funded_savings' => $incomeFundedSavingsThisMonth,
                     'free_capital_savings' => $freeCapitalSavingsThisMonth,
+                    'savings_loan_inflows' => $savingsLoanInflowsThisMonth,
+                    'savings_loan_added_to_balance' => $savingsLoanAddedToBalanceThisMonth,
                     'label' => 'Current Monthly Net Balance',
                     'comparison_label' => (float) $incomeFundedSavingsThisMonth > 0
                         ? 'Income - Expenses - ' . ($user->currency ?: 'GH¢') . number_format((float) $incomeFundedSavingsThisMonth, 2) . ' Saved from Income'
@@ -761,6 +802,7 @@ class UnifiedFinancialEngine
         $monthlySavings = $this->sumExplicitSavings($user->id, $monthStart->toDateString(), $monthEnd->toDateString());
         $incomeFundedSavings = $this->sumIncomeFundedSavings($user->id, $monthStart->toDateString(), $monthEnd->toDateString());
         $freeCapitalSavings = $this->sumFreeCapitalSavings($user->id, $monthStart->toDateString(), $monthEnd->toDateString());
+        $savingsLoanInflows = $this->sumSavingsLoanInflows($user->id, $monthStart->toDateString(), $monthEnd->toDateString());
         $prevMonthExpense = $this->sumTransactions($user->id, 'expense', $prevMonth->startOfMonth()->toDateString(), $prevMonth->endOfMonth()->toDateString());
 
         $expenses = Transaction::with(['category.subcategories', 'subcategory', 'paymentMethod'])
@@ -870,7 +912,8 @@ class UnifiedFinancialEngine
             'total_expenditure' => $totalExpense,
             'total_income' => $totalIncome,
             'gross_cash_flow' => self::sub($totalIncome, $totalExpense),
-            'net_cash_flow' => self::sub(self::sub($totalIncome, $totalExpense), $incomeFundedSavings),
+            'net_cash_flow' => self::add(self::sub(self::sub($totalIncome, $totalExpense), $incomeFundedSavings), $savingsLoanInflows),
+            'savings_loan_inflows' => $savingsLoanInflows,
             'monthly_savings' => $monthlySavings,
             'income_funded_savings' => $incomeFundedSavings,
             'free_capital_savings' => $freeCapitalSavings,

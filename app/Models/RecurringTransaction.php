@@ -60,4 +60,17 @@ class RecurringTransaction extends Model
     {
         return $this->hasMany(Transaction::class);
     }
+
+    public function installments(): HasMany
+    {
+        return $this->hasMany(RecurringInstallment::class);
+    }
+
+    public function partialInstallments(): HasMany
+    {
+        return $this->hasMany(RecurringInstallment::class)
+            ->where('status', 'partial')
+            ->where('remaining_amount', '>', 0)
+            ->orderBy('due_date');
+    }
 }

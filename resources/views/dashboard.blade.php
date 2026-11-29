@@ -133,6 +133,15 @@
         <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$summary['current_balance']['current'], 2) }}</div>
         <div class="kpi-footer" style="flex-direction: column; align-items: flex-start; gap: 3px;">
             <span>{{ $summary['current_balance']['comparison_label'] }}</span>
+            @if((float)($summary['current_balance']['savings_loan_added_to_balance'] ?? 0) > 0)
+                <span class="mono" style="font-size: 10.5px; color: var(--blue); font-weight: 700;">
+                    +{{ $user->currency }}{{ number_format((float)$summary['current_balance']['savings_loan_added_to_balance'], 2) }} unused Savings Loan added to balance
+                </span>
+            @elseif((float)($summary['current_balance']['savings_loan_inflows'] ?? 0) > 0)
+                <span class="mono" style="font-size: 10.5px; color: var(--blue); font-weight: 700;">
+                    Includes {{ $user->currency }}{{ number_format((float)$summary['current_balance']['savings_loan_inflows'], 2) }} Savings Loan funding
+                </span>
+            @endif
             <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
                 @if((float)($summary['current_balance']['income_funded_savings'] ?? 0) > 0)
                     <span class="mono" style="font-size: 10.5px; color: var(--text-muted);">
@@ -158,6 +167,18 @@
                 <span>From Income: <strong class="mono">{{ $user->currency }}{{ number_format((float)($summary['total_savings']['income_funded_month'] ?? 0), 2) }}</strong></span>
                 <span>Free Capital: <strong class="mono">{{ $user->currency }}{{ number_format((float)($summary['total_savings']['free_capital_month'] ?? 0), 2) }}</strong></span>
             </div>
+            @if(isset($activeSavingsLoans) && $activeSavingsLoans->isNotEmpty())
+                @php
+                    $dashLoanTotal = $activeSavingsLoans->sum(fn($l) => (float) $l->remaining_amount);
+                    $dashLoanOverdue = $activeSavingsLoans->filter(fn($l) => $l->is_overdue)->count();
+                @endphp
+                <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; font-size: 10.5px; padding-top: 2px;">
+                    <span class="mono" style="color: {{ $dashLoanOverdue > 0 ? 'var(--coral-dark)' : 'var(--plum)' }}; font-weight: 800;">
+                        {{ $dashLoanOverdue > 0 ? '⚠ Overdue Loan:' : 'Vault Loan Out:' }} {{ $user->currency }}{{ number_format($dashLoanTotal, 2) }}
+                    </span>
+                    <a href="{{ route('savings.index') }}#savings-loans" style="font-weight: 700;">Loans ({{ $activeSavingsLoans->count() }}) →</a>
+                </div>
+            @endif
             <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
                 <span>Recorded Vaults</span>
                 <a href="{{ route('savings.index') }}">Manage →</a>
@@ -548,7 +569,7 @@
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <button type="button" class="btn btn-mustard btn-sm" onclick="openUpcomingBillsModal()">
-                Upcoming Bills & Reminders ({{ $upcomingRecurring->count() }})
+                Upcoming Bills & Reminders ({{ $upcomingRecurring->count() + $partialInstallments->count() }})
             </button>
             <button type="button" class="btn btn-coral btn-sm" onclick="openQuickModal('expense')">+ Record Expense</button>
             <a href="{{ route('transactions.index') }}" class="btn btn-ivory btn-sm">View All →</a>
@@ -658,7 +679,7 @@
 
 <!-- UPCOMING BILLS & REMINDERS MODAL -->
 <div id="upcomingBillsModal" class="modal-backdrop" onclick="if(event.target === this) closeUpcomingBillsModal()">
-    <div class="modal-box" style="max-width: 560px;">
+    <div class="modal-box" style="max-width: 620px;">
         <div class="modal-header">
             <div>
                 <div style="font-size: 10.5px; color: #E5A93C; text-transform: uppercase; font-weight: 700;">Scheduled Commitments</div>
@@ -669,27 +690,184 @@
                 <button type="button" class="btn btn-coral btn-sm" onclick="closeUpcomingBillsModal()">✕ Close</button>
             </div>
         </div>
-        <div class="modal-body" style="display: flex; flex-direction: column; gap: 10px;">
-            @forelse($upcomingRecurring as $rec)
-                <div style="background-color: var(--ivory-alt); border: 1px solid var(--ivory-border); border-left: 4px solid {{ $rec->category?->color ?? '#E5A93C' }}; border-radius: 10px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px;">
-                    <div>
-                        <div style="font-weight: 700; color: var(--text-dark); font-size: 13px;">{{ $rec->title }}</div>
-                        <div style="font-size: 11.5px; color: var(--text-muted);">
-                            {{ ucfirst($rec->frequency) }} • Due <strong style="color: var(--text-dark);">{{ $rec->next_due_date->format('d M Y') }}</strong>
+        <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px; max-height: 75vh; overflow-y: auto;">
+            @if($partialInstallments->isNotEmpty())
+                <div style="font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #9E6B12; display: flex; align-items: center; justify-content: space-between;">
+                    <span>Partially Paid • Balances Remaining ({{ $partialInstallments->count() }})</span>
+                    <span class="mono">Total Due: {{ $user->currency }}{{ number_format((float)$partialInstallments->sum('remaining_amount'), 2) }}</span>
+                </div>
+                @foreach($partialInstallments as $inst)
+                    @php
+                        $instRec = $inst->recurringTransaction;
+                        $instTitle = $instRec?->title ?? 'Recurring Bill';
+                        $instFreq = ucfirst($instRec?->frequency ?? 'recurring');
+                        $instScheduled = (float) $inst->scheduled_amount;
+                        $instPaid = (float) $inst->paid_amount;
+                        $instRemaining = (float) $inst->remaining_amount;
+                        $instPct = $inst->progress_percent;
+                    @endphp
+                    <div style="background-color: #FFFBF2; border: 1px solid #F2D79B; border-left: 4px solid #E5A93C; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;">
+                        <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                            <div style="min-width: 0; flex: 1;">
+                                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                    <span style="font-weight: 700; color: var(--text-dark); font-size: 13px;">{{ $instTitle }}</span>
+                                    <span class="mono" style="font-size: 9.5px; font-weight: 800; padding: 1.5px 7px; border-radius: 9999px; background-color: rgba(229, 169, 60, 0.22); color: #9E6B12;">PARTIAL BALANCE</span>
+                                </div>
+                                <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">
+                                    {{ $instFreq }} • Original Due <strong style="color: var(--text-dark);">{{ $inst->due_date->format('d M Y') }}</strong>
+                                </div>
+                                <div style="margin-top: 6px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11.5px;">
+                                    <span class="mono" style="color: var(--emerald); font-weight: 700;">Paid: {{ $user->currency }}{{ number_format($instPaid, 2) }}</span>
+                                    <span style="color: var(--text-muted);">/</span>
+                                    <span class="mono" style="color: var(--text-muted); font-weight: 600;">Total: {{ $user->currency }}{{ number_format($instScheduled, 2) }}</span>
+                                    <span style="color: var(--text-muted);">•</span>
+                                    <span class="mono" style="color: var(--coral-dark); font-weight: 800;">Remaining: {{ $user->currency }}{{ number_format($instRemaining, 2) }}</span>
+                                </div>
+                                <div style="margin-top: 5px; width: 100%; max-width: 280px; height: 6px; background-color: #EFE5CE; border-radius: 9999px; overflow: hidden;">
+                                    <div style="width: {{ $instPct }}%; height: 100%; background-color: var(--emerald); border-radius: 9999px;"></div>
+                                </div>
+                            </div>
+                            <div style="text-align: right; flex-shrink: 0;">
+                                <div class="mono" style="font-weight: 800; color: var(--coral-dark); font-size: 13.5px;">
+                                    {{ $user->currency }}{{ number_format($instRemaining, 2) }}
+                                </div>
+                                <div style="font-size: 10px; color: var(--text-muted); margin-bottom: 4px;">balance left</div>
+                                <div style="display: inline-flex; align-items: center; gap: 5px;">
+                                    <button type="button"
+                                            class="btn btn-ivory btn-sm"
+                                            style="padding: 3px 8px; font-size: 10.5px;"
+                                            onclick="togglePartialPayBox('inst-{{ $inst->id }}')">
+                                        Part Pay
+                                    </button>
+                                    <form action="{{ route('recurring.installments.pay', $inst) }}" method="POST" style="margin: 0;">
+                                        @csrf
+                                        <input type="hidden" name="post_mode" value="today">
+                                        <button type="submit" class="btn btn-emerald btn-sm" style="padding: 3px 9px; font-size: 10.5px;">
+                                            Pay Balance
+                                        </button>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="partial-box-inst-{{ $inst->id }}" style="display: none; border-top: 1px dashed #E6CFA0; padding-top: 9px; margin-top: 2px;">
+                            <form action="{{ route('recurring.installments.pay', $inst) }}" method="POST" style="display: flex; flex-direction: column; gap: 8px;">
+                                @csrf
+                                <div style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end;">
+                                    <div>
+                                        <label style="display: block; font-size: 10.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 3px;">Amount to Pay ({{ $user->currency }})</label>
+                                        <input type="number"
+                                               name="paid_amount"
+                                               step="0.01"
+                                               min="0.01"
+                                               max="{{ number_format($instRemaining, 2, '.', '') }}"
+                                               value="{{ number_format($instRemaining, 2, '.', '') }}"
+                                               class="form-control mono"
+                                               style="padding: 5px 8px; font-size: 12px;"
+                                               oninput="updatePartialPreview(this, {{ $instScheduled }}, {{ $instPaid }}, @js($user->currency), 'preview-inst-{{ $inst->id }}')"
+                                               required>
+                                    </div>
+                                    <div>
+                                        <label style="display: block; font-size: 10.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 3px;">Post Date</label>
+                                        <select name="post_mode" class="form-control" style="padding: 5px 8px; font-size: 12px;">
+                                            <option value="today" selected>Today ({{ now()->format('d M') }})</option>
+                                            <option value="due_date">Due Date ({{ $inst->due_date->format('d M') }})</option>
+                                        </select>
+                                    </div>
+                                    <button type="submit" class="btn btn-plum btn-sm" style="padding: 6px 11px; font-size: 11px; height: 32px;">Post Payment</button>
+                                </div>
+                                <div id="preview-inst-{{ $inst->id }}" class="mono" style="font-size: 11px; color: var(--text-muted);">
+                                    Total Paid After: <strong style="color: var(--emerald);">{{ $user->currency }}{{ number_format($instScheduled, 2) }}</strong> • Remaining After: <strong style="color: var(--coral-dark);">{{ $user->currency }}0.00</strong>
+                                </div>
+                            </form>
                         </div>
                     </div>
-                    <div style="text-align: right;">
-                        <div class="mono" style="font-weight: 700; color: var(--coral-dark); font-size: 13.5px;">
-                            {{ $user->currency }}{{ number_format((float)$rec->amount, 2) }}
+                @endforeach
+            @endif
+
+            @if($partialInstallments->isNotEmpty() && $upcomingRecurring->isNotEmpty())
+                <div style="font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); margin-top: 4px;">
+                    Upcoming Scheduled Bills ({{ $upcomingRecurring->count() }})
+                </div>
+            @endif
+
+            @forelse($upcomingRecurring as $rec)
+                @php
+                    $recAmountFloat = (float) $rec->amount;
+                    $nextCycleDate = match ($rec->frequency) {
+                        'daily' => $rec->next_due_date->copy()->addDay(),
+                        'weekly' => $rec->next_due_date->copy()->addWeek(),
+                        'quarterly' => $rec->next_due_date->copy()->addMonthsNoOverflow(3),
+                        'yearly' => $rec->next_due_date->copy()->addYear(),
+                        default => $rec->next_due_date->copy()->addMonthNoOverflow(),
+                    };
+                    $suggestedHalf = number_format(max(0.01, round($recAmountFloat / 2, 2)), 2, '.', '');
+                @endphp
+                <div style="background-color: var(--ivory-alt); border: 1px solid var(--ivory-border); border-left: 4px solid {{ $rec->category?->color ?? '#E5A93C' }}; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                        <div>
+                            <div style="font-weight: 700; color: var(--text-dark); font-size: 13px;">{{ $rec->title }}</div>
+                            <div style="font-size: 11.5px; color: var(--text-muted);">
+                                {{ ucfirst($rec->frequency) }} • Due <strong style="color: var(--text-dark);">{{ $rec->next_due_date->format('d M Y') }}</strong>
+                            </div>
                         </div>
-                        <form action="{{ route('recurring.process', $rec) }}" method="POST" style="margin-top: 4px;">
+                        <div style="text-align: right;">
+                            <div class="mono" style="font-weight: 700; color: var(--coral-dark); font-size: 13.5px;">
+                                {{ $user->currency }}{{ number_format($recAmountFloat, 2) }}
+                            </div>
+                            <div style="display: inline-flex; align-items: center; gap: 5px; margin-top: 4px;">
+                                <button type="button"
+                                        class="btn btn-ivory btn-sm"
+                                        style="padding: 3px 8px; font-size: 10.5px;"
+                                        onclick="togglePartialPayBox('rec-{{ $rec->id }}')">
+                                    Part Pay
+                                </button>
+                                <form action="{{ route('recurring.process', $rec) }}" method="POST" style="margin: 0;">
+                                    @csrf
+                                    <input type="hidden" name="expected_due_date" value="{{ $rec->next_due_date->toDateString() }}">
+                                    <button type="submit" class="btn btn-emerald btn-sm" style="padding: 3px 9px; font-size: 10.5px;">Post Now</button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="partial-box-rec-{{ $rec->id }}" style="display: none; border-top: 1px dashed var(--ivory-border); padding-top: 9px; margin-top: 2px;">
+                        <form action="{{ route('recurring.process', $rec) }}" method="POST" style="display: flex; flex-direction: column; gap: 8px;">
                             @csrf
-                            <button type="submit" class="btn btn-emerald btn-sm" style="padding: 3px 9px; font-size: 10.5px;">Post Now</button>
+                            <input type="hidden" name="expected_due_date" value="{{ $rec->next_due_date->toDateString() }}">
+                            <div style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end;">
+                                <div>
+                                    <label style="display: block; font-size: 10.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 3px;">Partial Amount ({{ $user->currency }})</label>
+                                    <input type="number"
+                                           name="paid_amount"
+                                           step="0.01"
+                                           min="0.01"
+                                           max="{{ number_format($recAmountFloat, 2, '.', '') }}"
+                                           placeholder="e.g. {{ $suggestedHalf }}"
+                                           class="form-control mono"
+                                           style="padding: 5px 8px; font-size: 12px;"
+                                           oninput="updatePartialPreview(this, {{ $recAmountFloat }}, 0, @js($user->currency), 'preview-rec-{{ $rec->id }}')"
+                                           required>
+                                </div>
+                                <div>
+                                    <label style="display: block; font-size: 10.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 3px;">Post Date</label>
+                                    <select name="post_mode" class="form-control" style="padding: 5px 8px; font-size: 12px;">
+                                        <option value="today" selected>Today ({{ now()->format('d M') }})</option>
+                                        <option value="due_date">Due Date ({{ $rec->next_due_date->format('d M') }})</option>
+                                    </select>
+                                </div>
+                                <button type="submit" class="btn btn-plum btn-sm" style="padding: 6px 11px; font-size: 11px; height: 32px;">Post Part Pay</button>
+                            </div>
+                            <div id="preview-rec-{{ $rec->id }}" class="mono" style="font-size: 11px; color: var(--text-muted);">
+                                Enter an amount below {{ $user->currency }}{{ number_format($recAmountFloat, 2) }} to pay partly. Next cycle (<strong>{{ $nextCycleDate->format('d M Y') }}</strong>) will also be scheduled.
+                            </div>
                         </form>
                     </div>
                 </div>
             @empty
-                <div style="text-align: center; padding: 20px; color: var(--text-muted);">No upcoming recurring commitments scheduled.</div>
+                @if($partialInstallments->isEmpty())
+                    <div style="text-align: center; padding: 20px; color: var(--text-muted);">No upcoming recurring commitments scheduled.</div>
+                @endif
             @endforelse
         </div>
     </div>
@@ -1437,6 +1615,35 @@
                 }
             }
         });
+    }
+
+    function togglePartialPayBox(key) {
+        const box = document.getElementById('partial-box-' + key);
+        if (!box) return;
+        const isOpen = box.style.display !== 'none';
+        box.style.display = isOpen ? 'none' : 'block';
+        if (!isOpen) {
+            const input = box.querySelector('input[name="paid_amount"]');
+            if (input) setTimeout(() => input.focus(), 40);
+        }
+    }
+
+    function updatePartialPreview(inputEl, scheduledTotal, alreadyPaid, currency, previewId) {
+        const previewEl = document.getElementById(previewId);
+        if (!previewEl) return;
+        const val = parseFloat(inputEl.value);
+        if (isNaN(val) || val <= 0) {
+            const rem = Math.max(0, scheduledTotal - alreadyPaid);
+            previewEl.innerHTML = 'Paid: <strong style="color: var(--emerald);">' + currency + alreadyPaid.toFixed(2) + '</strong> • Remaining: <strong style="color: var(--coral-dark);">' + currency + rem.toFixed(2) + '</strong>';
+            return;
+        }
+        const totalPaidAfter = Math.min(scheduledTotal, alreadyPaid + val);
+        const remainingAfter = Math.max(0, scheduledTotal - totalPaidAfter);
+        if (alreadyPaid > 0) {
+            previewEl.innerHTML = 'Total Paid After: <strong style="color: var(--emerald);">' + currency + totalPaidAfter.toFixed(2) + '</strong> / ' + currency + scheduledTotal.toFixed(2) + ' • Remaining After: <strong style="color: var(--coral-dark);">' + currency + remainingAfter.toFixed(2) + '</strong>';
+        } else {
+            previewEl.innerHTML = 'Paying Now: <strong style="color: var(--emerald);">' + currency + Math.min(scheduledTotal, val).toFixed(2) + '</strong> • Remaining Balance: <strong style="color: var(--coral-dark);">' + currency + remainingAfter.toFixed(2) + '</strong> <span style="color: var(--text-muted);">(Next cycle will also be scheduled)</span>';
+        }
     }
 
     document.addEventListener('DOMContentLoaded', function () {

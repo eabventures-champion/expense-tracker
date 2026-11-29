@@ -8,14 +8,14 @@
     $activeGoals = $goals->where('status', '!=', 'archived')->values();
     $archivedGoals = $goals->where('status', 'archived')->values();
 @endphp
-<div class="kpi-grid" style="grid-template-columns: repeat(3, 1fr);">
+<div class="kpi-grid" style="grid-template-columns: repeat(4, 1fr);">
     <div class="kpi-cell bg-emerald">
         <div class="kpi-label">Cumulative Explicit Savings</div>
         <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$totalExplicitSavings, 2) }}</div>
         <div class="kpi-footer"><span>Strictly recorded deposits minus withdrawals</span></div>
     </div>
     <div class="kpi-cell bg-mustard">
-        <div class="kpi-label">Savings Added This Month (Nov 2026)</div>
+        <div class="kpi-label">Savings Added This Month ({{ now()->format('M Y') }})</div>
         <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$thisMonthSavings, 2) }}</div>
         <div class="kpi-footer" style="flex-direction: column; align-items: flex-start; gap: 3px;">
             <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; font-size: 11px;">
@@ -35,6 +35,20 @@
                     Treasury Bills, Real Estate & Equipment
                 @endif
             </span>
+        </div>
+    </div>
+    <div class="kpi-cell {{ $overdueSavingsLoansCount > 0 ? 'bg-coral' : 'bg-ivory' }}">
+        <div class="kpi-label">Savings Vault Loans Out</div>
+        <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$totalActiveLoanBalance, 2) }}</div>
+        <div class="kpi-footer" style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+            <span>
+                @if($activeSavingsLoansCount > 0)
+                    {{ $activeSavingsLoansCount }} active{{ $overdueSavingsLoansCount > 0 ? " • {$overdueSavingsLoansCount} overdue" : '' }}
+                @else
+                    100% vault intact
+                @endif
+            </span>
+            <a href="#savings-loans" style="font-weight: 700;">Manage →</a>
         </div>
     </div>
 </div>
@@ -108,6 +122,11 @@
                         <span>Target Date: {{ $goal->target_date ? $goal->target_date->format('d M Y') : 'Open' }}</span>
                         <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
                             <button type="button" class="btn btn-emerald btn-sm" style="padding: 3px 9px; font-size: 11px;" onclick="openSavingsTransferModal({{ $goal->id }})">+ Deposit</button>
+                            @if($currentAmt > 0)
+                                <button type="button" class="btn btn-mustard btn-sm" style="padding: 3px 9px; font-size: 11px;" onclick="openTakeSavingsLoanModal({{ $goal->id }})" title="Take a tracked self-loan from '{{ $goal->title }}'">
+                                    Borrow
+                                </button>
+                            @endif
                             <button type="button"
                                     class="btn btn-ivory btn-sm"
                                     style="padding: 3px 8px; font-size: 11px;"
@@ -139,6 +158,8 @@
         </div>
     </div>
 </section>
+
+@include('savings.partials.loans_section')
 
 @if($archivedGoals->isNotEmpty())
 <section class="section-block theme-ivory" style="border: 1px dashed var(--ivory-border);">
@@ -1104,6 +1125,214 @@
         document.getElementById('editSavingsRecordModal')?.classList.remove('open');
     }
 
+    // --- SAVINGS VAULT LOANS ("BORROW FROM YOURSELF") JS ---
+    const savingsLoanCurrency = @js($user->currency);
+    const totalExplicitSavingsBaseline = {{ (float) $totalExplicitSavings }};
+    let activeRepayLoanState = null;
+
+    function openTakeSavingsLoanModal(preselectedGoalId = null) {
+        document.querySelectorAll('.loan-alloc-input').forEach(el => {
+            el.value = '';
+        });
+        const immInput = document.getElementById('loan_immediate_expense_input');
+        if (immInput) immInput.value = '';
+        recalculateSavingsLoanPreview();
+        syncLoanExpenseSubcategories();
+        toggleLoanExpenseCategoryRow();
+        document.getElementById('takeSavingsLoanModal')?.classList.add('open');
+
+        if (preselectedGoalId) {
+            const targetInput = document.getElementById('loan_alloc_goal_' + preselectedGoalId);
+            if (targetInput) {
+                setTimeout(() => targetInput.focus(), 60);
+                return;
+            }
+        }
+        setTimeout(() => document.getElementById('loan_modal_title')?.focus(), 60);
+    }
+
+    function closeTakeSavingsLoanModal() {
+        document.getElementById('takeSavingsLoanModal')?.classList.remove('open');
+    }
+
+    function setImmediateExpenseRatio(ratio) {
+        let total = 0;
+        document.querySelectorAll('.loan-alloc-input').forEach(el => {
+            const val = parseFloat(el.value || '0');
+            if (!isNaN(val) && val > 0) total += val;
+        });
+        const immInput = document.getElementById('loan_immediate_expense_input');
+        if (immInput) {
+            immInput.value = (total * ratio).toFixed(2);
+        }
+        recalculateSavingsLoanPreview();
+    }
+
+    function recalculateSavingsLoanPreview() {
+        let total = 0;
+        document.querySelectorAll('.loan-alloc-input').forEach(el => {
+            const gid = el.getAttribute('data-goal-id');
+            const avail = parseFloat(el.getAttribute('data-available') || '0');
+            const val = parseFloat(el.value || '0');
+            const afterSpan = document.getElementById('loan_goal_after_' + gid);
+
+            if (!isNaN(val) && val > 0) {
+                total += val;
+                const after = Math.max(0, avail - val);
+                if (afterSpan) {
+                    afterSpan.innerHTML = val > avail
+                        ? '<strong style="color: var(--coral-dark);">Exceeds available!</strong>'
+                        : '→ After: <strong style="color: var(--plum);">' + savingsLoanCurrency + after.toFixed(2) + '</strong>';
+                }
+            } else if (afterSpan) {
+                afterSpan.innerHTML = '';
+            }
+        });
+
+        const totalEl = document.getElementById('loan_total_principal_display');
+        const projEl = document.getElementById('loan_projected_savings_display');
+        if (totalEl) totalEl.textContent = savingsLoanCurrency + total.toFixed(2);
+        if (projEl) projEl.textContent = savingsLoanCurrency + Math.max(0, totalExplicitSavingsBaseline - total).toFixed(2);
+
+        const chk = document.getElementById('loan_record_as_expense');
+        const immInput = document.getElementById('loan_immediate_expense_input');
+        if (immInput) immInput.max = total.toFixed(2);
+
+        let expensedNow = 0;
+        if (chk && chk.checked) {
+            if (immInput && immInput.value.trim() !== '') {
+                const parsed = parseFloat(immInput.value);
+                expensedNow = isNaN(parsed) ? 0 : Math.max(0, Math.min(total, parsed));
+            } else {
+                expensedNow = total;
+            }
+        }
+        const addedToBalance = Math.max(0, total - expensedNow);
+
+        const splitExpEl = document.getElementById('loan_split_expense_display');
+        const splitBalEl = document.getElementById('loan_split_balance_display');
+        if (splitExpEl) splitExpEl.textContent = savingsLoanCurrency + expensedNow.toFixed(2);
+        if (splitBalEl) splitBalEl.textContent = '+' + savingsLoanCurrency + addedToBalance.toFixed(2);
+    }
+
+    function toggleLoanExpenseCategoryRow() {
+        const chk = document.getElementById('loan_record_as_expense');
+        const row = document.getElementById('loan_expense_category_row');
+        if (chk && row) {
+            row.style.display = chk.checked ? 'flex' : 'none';
+        }
+        recalculateSavingsLoanPreview();
+    }
+
+    function syncLoanExpenseSubcategories() {
+        const catSelect = document.getElementById('loan_expense_category');
+        const subSelect = document.getElementById('loan_expense_subcategory');
+        if (!catSelect || !subSelect) return;
+        const selectedOpt = catSelect.options[catSelect.selectedIndex];
+        subSelect.innerHTML = '<option value="">General / Unspecified</option>';
+        if (!selectedOpt) return;
+        try {
+            const subs = JSON.parse(selectedOpt.getAttribute('data-subcategories') || '[]');
+            subs.forEach(sub => {
+                const opt = document.createElement('option');
+                opt.value = sub.id;
+                opt.textContent = sub.name;
+                subSelect.appendChild(opt);
+            });
+        } catch (e) {}
+    }
+
+    function openLoanProcessModal(loanId) {
+        closeLoanProcessModals();
+        document.getElementById('loanProcessModal_' + loanId)?.classList.add('open');
+    }
+
+    function closeLoanProcessModals() {
+        document.querySelectorAll('.loan-process-modal').forEach(m => m.classList.remove('open'));
+    }
+
+    function openRepayLoanModal(cfg) {
+        activeRepayLoanState = cfg;
+        const form = document.getElementById('repayLoanForm');
+        if (form) form.action = '/savings/loans/' + cfg.id + '/repay';
+
+        document.getElementById('repay_loan_modal_title').textContent = 'Repay ' + cfg.ref + ' — ' + cfg.title;
+        document.getElementById('repay_principal_disp').textContent = savingsLoanCurrency + Number(cfg.principal).toFixed(2);
+        document.getElementById('repay_repaid_disp').textContent = savingsLoanCurrency + Number(cfg.repaid).toFixed(2);
+        document.getElementById('repay_remaining_disp').textContent = savingsLoanCurrency + Number(cfg.remaining).toFixed(2);
+
+        const amtInput = document.getElementById('repay_loan_amount');
+        amtInput.max = Number(cfg.remaining).toFixed(2);
+        amtInput.value = Number(cfg.remaining).toFixed(2);
+
+        const sourceWrap = document.getElementById('repay_target_source_wrap');
+        const sourceSel = document.getElementById('repay_target_source_select');
+        const unpaidSources = (cfg.sources || []).filter(s => Number(s.remaining) > 0);
+        if (unpaidSources.length > 1 && sourceWrap && sourceSel) {
+            sourceSel.innerHTML = '<option value="">Auto-restore across unpaid goals in order</option>';
+            unpaidSources.forEach(s => {
+                const opt = document.createElement('option');
+                opt.value = s.id;
+                opt.textContent = 'Prioritize: ' + s.goal_title + ' (' + savingsLoanCurrency + Number(s.remaining).toFixed(2) + ' owed)';
+                sourceSel.appendChild(opt);
+            });
+            sourceWrap.style.display = 'block';
+        } else if (sourceWrap) {
+            sourceWrap.style.display = 'none';
+        }
+
+        updateRepayLoanPreview();
+        document.getElementById('repayLoanModal')?.classList.add('open');
+        setTimeout(() => amtInput?.focus(), 50);
+    }
+
+    function closeRepayLoanModal() {
+        document.getElementById('repayLoanModal')?.classList.remove('open');
+    }
+
+    function updateRepayLoanPreview() {
+        if (!activeRepayLoanState) return;
+        const val = parseFloat(document.getElementById('repay_loan_amount')?.value || '0');
+        const preview = document.getElementById('repay_live_preview');
+        if (!preview) return;
+        const remaining = Number(activeRepayLoanState.remaining);
+        if (isNaN(val) || val <= 0) {
+            preview.innerHTML = 'Enter repayment amount up to <strong>' + savingsLoanCurrency + remaining.toFixed(2) + '</strong>.';
+            return;
+        }
+        const clamped = Math.min(remaining, val);
+        const remAfter = Math.max(0, remaining - clamped);
+        preview.innerHTML = remAfter <= 0
+            ? '✓ Full settlement! Restoring <strong style="color: var(--emerald-dark);">' + savingsLoanCurrency + clamped.toFixed(2) + '</strong> back into your savings goal(s) and closing this loan.'
+            : 'Restoring <strong style="color: var(--emerald-dark);">' + savingsLoanCurrency + clamped.toFixed(2) + '</strong> to savings • Remaining Loan Balance: <strong style="color: var(--coral-dark);">' + savingsLoanCurrency + remAfter.toFixed(2) + '</strong>';
+    }
+
+    function openRescheduleLoanModal(cfg) {
+        const form = document.getElementById('rescheduleLoanForm');
+        if (form) form.action = '/savings/loans/' + cfg.id + '/reschedule';
+
+        document.getElementById('reschedule_loan_modal_title').textContent = (cfg.isOverdue ? 'Overdue: ' : '') + cfg.ref + ' — ' + cfg.title;
+        const banner = document.getElementById('reschedule_status_banner');
+        if (banner) {
+            banner.style.backgroundColor = cfg.isOverdue ? '#FFF5F3' : '#FFFBF2';
+            banner.style.borderColor = cfg.isOverdue ? 'rgba(230, 109, 85, 0.4)' : '#F2D79B';
+            banner.innerHTML = cfg.isOverdue
+                ? '<strong style="color: var(--coral-dark);">⚠ This loan is currently overdue</strong> (due ' + cfg.currentDueLabel + '). Choose a new realistic repayment date below — the original date will remain in the audit trail.'
+                : 'Current scheduled repayment due date: <strong class="mono">' + cfg.currentDueLabel + '</strong>. You can adjust the date below and log a reason.';
+        }
+
+        const dateInput = document.getElementById('reschedule_new_due_date');
+        dateInput.min = cfg.borrowedDateIso || '';
+        dateInput.value = cfg.currentDueIso || '';
+
+        document.getElementById('rescheduleLoanModal')?.classList.add('open');
+        setTimeout(() => dateInput?.focus(), 50);
+    }
+
+    function closeRescheduleLoanModal() {
+        document.getElementById('rescheduleLoanModal')?.classList.remove('open');
+    }
+
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
             closeSavingsTransferModal();
@@ -1111,6 +1340,10 @@
             closeEditGoalModal();
             closeEditSavingsRecordModal();
             closeCompoundedBreakdownModals();
+            closeTakeSavingsLoanModal();
+            closeLoanProcessModals();
+            closeRepayLoanModal();
+            closeRescheduleLoanModal();
         }
     });
 </script>

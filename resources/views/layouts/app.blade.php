@@ -2601,6 +2601,43 @@
                         }
                     }
                 }
+
+                // Synchronize Overdue / Due-Soon Savings Vault Loan Reminders into Notification Bell
+                if (\Illuminate\Support\Facades\Schema::hasTable('savings_loans')) {
+                    $openSavingsLoans = \App\Models\SavingsLoan::where('user_id', $user->id)
+                        ->where('status', '!=', 'repaid')
+                        ->where('remaining_amount', '>', 0)
+                        ->get();
+
+                    foreach ($openSavingsLoans as $sLoan) {
+                        $loanDue = $sLoan->due_date->copy()->startOfDay();
+                        $loanDays = (int) $todayStart->diffInDays($loanDue, false);
+                        if ($loanDays <= 3) {
+                            $dueKeyStr = $loanDue->format('d M Y');
+                            $alreadyLoanNotified = \App\Models\AppNotification::where('user_id', $user->id)
+                                ->where('type', 'savings_loan_reminder')
+                                ->where('message', 'like', '%' . $sLoan->reference_code . '%')
+                                ->where('message', 'like', '%Due ' . $dueKeyStr . '%')
+                                ->exists();
+
+                            if (!$alreadyLoanNotified) {
+                                $loanUrgency = $loanDays < 0
+                                    ? 'Overdue by ' . abs($loanDays) . 'd'
+                                    : ($loanDays === 0 ? 'Due Today' : "Due in {$loanDays}d");
+                                \App\Models\AppNotification::create([
+                                    'user_id' => $user->id,
+                                    'title' => "Savings Loan Repayment: {$sLoan->title} ({$loanUrgency})",
+                                    'message' => "Vault Loan {$sLoan->reference_code} has {$user->currency}" . number_format((float) $sLoan->remaining_amount, 2) . " remaining to restore to your savings goals • Due {$dueKeyStr}.",
+                                    'type' => 'savings_loan_reminder',
+                                    'severity' => $loanDays <= 0 ? 'danger' : 'warning',
+                                    'action_url' => '/savings#savings-loans',
+                                    'is_read' => false,
+                                    'read_at' => null,
+                                ]);
+                            }
+                        }
+                    }
+                }
             }
 
             $allBellNotifications = isset($user)

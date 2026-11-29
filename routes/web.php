@@ -7,6 +7,7 @@ use App\Http\Controllers\PeriodTrackingController;
 use App\Http\Controllers\PlanningController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportAndSettingsController;
+use App\Http\Controllers\SavingsLoanController;
 use App\Http\Controllers\TransactionController;
 use Illuminate\Support\Facades\Route;
 
@@ -75,6 +76,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/recurring', [PlanningController::class, 'storeRecurring'])->name('recurring.store');
     Route::put('/recurring/{recurring}', [PlanningController::class, 'updateRecurring'])->name('recurring.update');
     Route::post('/recurring/{recurring}/process', [PlanningController::class, 'processRecurringNow'])->name('recurring.process');
+    Route::post('/recurring/installments/{installment}/pay', [PlanningController::class, 'payRecurringInstallment'])->name('recurring.installments.pay');
     Route::delete('/recurring/{recurring}', [PlanningController::class, 'destroyRecurring'])->name('recurring.destroy');
 
     // 8. Financial Insights & Spending Intelligence
@@ -93,6 +95,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/savings/records', [PlanningController::class, 'storeSavingsRecord'])->name('savings.records.store');
     Route::put('/savings/records/{record}', [PlanningController::class, 'updateSavingsRecord'])->name('savings.records.update');
     Route::delete('/savings/records/{record}', [PlanningController::class, 'destroySavingsRecord'])->name('savings.records.destroy');
+    Route::post('/savings/loans', [SavingsLoanController::class, 'store'])->name('savings.loans.store');
+    Route::post('/savings/loans/{loan}/repay', [SavingsLoanController::class, 'repay'])->name('savings.loans.repay');
+    Route::post('/savings/loans/{loan}/reschedule', [SavingsLoanController::class, 'reschedule'])->name('savings.loans.reschedule');
 
     // 11. Settings & Payment Methods
     Route::get('/settings', [ReportAndSettingsController::class, 'settings'])->name('settings.index');
