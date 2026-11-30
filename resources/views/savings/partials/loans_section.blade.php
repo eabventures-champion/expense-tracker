@@ -56,7 +56,7 @@
                             'remaining' => (float) $s->remaining_amount,
                         ])->values();
                     @endphp
-                    <div style="background-color: {{ $cardBg }}; border: 1.5px solid {{ $isOverdue ? 'rgba(230, 109, 85, 0.45)' : ($isRepaid ? 'rgba(45, 159, 120, 0.35)' : 'var(--ivory-border)') }}; border-top: 4px solid {{ $borderTopColor }}; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 11px;">
+                    <div style="background-color: {{ $cardBg }}; border: 1.5px solid {{ $isOverdue ? 'rgba(230, 109, 85, 0.45)' : ($isRepaid ? 'rgba(45, 159, 120, 0.35)' : 'var(--ivory-border)') }}; border-top: 4px solid {{ $borderTopColor }}; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 11px; min-width: 0; overflow: hidden;">
                         <!-- Top row: Ref + Status Badges -->
                         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
                             <span class="mono" style="font-size: 10.5px; font-weight: 800; color: var(--plum); background-color: #FFFFFF; border: 1px solid var(--ivory-border); padding: 2px 8px; border-radius: 9999px;">
@@ -138,9 +138,9 @@
                                         $srcGoalTitle = $src->financialGoal?->title ?? $src->goal_title_snapshot;
                                         $srcGoalColor = $src->financialGoal?->color ?? $src->goal_color_snapshot;
                                     @endphp
-                                    <span class="cat-badge" style="background-color: #FFFFFF; border: 1px solid var(--ivory-border); font-size: 11px;">
-                                        <span class="cat-swatch" style="background-color: {{ $srcGoalColor }};"></span>
-                                        <span>{{ $srcGoalTitle }}: <strong class="mono">{{ $user->currency }}{{ number_format((float)$src->principal_taken, 2) }}</strong></span>
+                                    <span class="cat-badge" style="background-color: #FFFFFF; border: 1px solid var(--ivory-border); font-size: 11px; max-width: 100%; white-space: normal; line-height: 1.35; align-items: flex-start; border-radius: 10px; padding: 4px 9px; word-break: break-word; overflow-wrap: anywhere;">
+                                        <span class="cat-swatch" style="background-color: {{ $srcGoalColor }}; flex-shrink: 0; margin-top: 3px;"></span>
+                                        <span style="min-width: 0;">{{ $srcGoalTitle }}: <strong class="mono" style="white-space: nowrap;">{{ $user->currency }}{{ number_format((float)$src->principal_taken, 2) }}</strong></span>
                                     </span>
                                 @endforeach
                             </div>
