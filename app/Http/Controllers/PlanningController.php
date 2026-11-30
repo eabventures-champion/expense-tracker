@@ -697,6 +697,11 @@ class PlanningController extends Controller
             'notes' => $validated['notes'] ?? $goal->notes,
         ]);
 
+        \App\Models\SavingsLoanSource::where('financial_goal_id', $goal->id)->update([
+            'goal_title_snapshot' => $validated['title'],
+            'goal_color_snapshot' => $validated['color'],
+        ]);
+
         return back()->with('success', "Financial goal '{$goal->title}' updated.");
     }
 

@@ -52,7 +52,7 @@
                         $cardBg = $isRepaid ? '#F4FBF8' : ($isOverdue ? '#FFF8F6' : 'var(--ivory-alt)');
                         $loanSourcesJson = $loan->sources->map(fn($s) => [
                             'id' => $s->id,
-                            'goal_title' => $s->goal_title_snapshot,
+                            'goal_title' => $s->financialGoal?->title ?? $s->goal_title_snapshot,
                             'remaining' => (float) $s->remaining_amount,
                         ])->values();
                     @endphp
@@ -134,9 +134,13 @@
                             <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; color: var(--text-muted);">Drawn From Financial Goal(s)</div>
                             <div style="display: flex; flex-wrap: wrap; gap: 5px;">
                                 @foreach($loan->sources as $src)
+                                    @php
+                                        $srcGoalTitle = $src->financialGoal?->title ?? $src->goal_title_snapshot;
+                                        $srcGoalColor = $src->financialGoal?->color ?? $src->goal_color_snapshot;
+                                    @endphp
                                     <span class="cat-badge" style="background-color: #FFFFFF; border: 1px solid var(--ivory-border); font-size: 11px;">
-                                        <span class="cat-swatch" style="background-color: {{ $src->goal_color_snapshot }};"></span>
-                                        <span>{{ $src->goal_title_snapshot }}: <strong class="mono">{{ $user->currency }}{{ number_format((float)$src->principal_taken, 2) }}</strong></span>
+                                        <span class="cat-swatch" style="background-color: {{ $srcGoalColor }};"></span>
+                                        <span>{{ $srcGoalTitle }}: <strong class="mono">{{ $user->currency }}{{ number_format((float)$src->principal_taken, 2) }}</strong></span>
                                     </span>
                                 @endforeach
                             </div>
@@ -284,10 +288,14 @@
                             </thead>
                             <tbody>
                                 @foreach($loan->sources as $src)
+                                    @php
+                                        $srcGoalTitle = $src->financialGoal?->title ?? $src->goal_title_snapshot;
+                                        $srcGoalColor = $src->financialGoal?->color ?? $src->goal_color_snapshot;
+                                    @endphp
                                     <tr>
                                         <td>
-                                            <span class="cat-swatch" style="background-color: {{ $src->goal_color_snapshot }}; margin-right: 6px;"></span>
-                                            <strong>{{ $src->goal_title_snapshot }}</strong>
+                                            <span class="cat-swatch" style="background-color: {{ $srcGoalColor }}; margin-right: 6px;"></span>
+                                            <strong>{{ $srcGoalTitle }}</strong>
                                         </td>
                                         <td class="mono" style="text-align: right;">{{ $user->currency }}{{ number_format((float)$src->principal_taken, 2) }}</td>
                                         <td class="mono" style="text-align: right; color: var(--emerald-dark); font-weight: 700;">{{ $user->currency }}{{ number_format((float)$src->repaid_amount, 2) }}</td>

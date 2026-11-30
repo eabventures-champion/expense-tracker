@@ -315,7 +315,7 @@ class SavingsLoanController extends Controller
             &$isSettled,
             &$newRemainingStr
         ) {
-            $lockedLoan = SavingsLoan::with('sources')
+            $lockedLoan = SavingsLoan::with('sources.financialGoal')
                 ->where('id', $loan->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -354,6 +354,7 @@ class SavingsLoanController extends Controller
 
                 $portionStr = number_format($portion, 2, '.', '');
                 $amountLeftToDistribute = round($amountLeftToDistribute - $portion, 2);
+                $sourceGoalTitle = $source->financialGoal?->title ?? $source->goal_title_snapshot;
 
                 SavingsRecord::create([
                     'user_id' => $user->id,
@@ -364,8 +365,8 @@ class SavingsLoanController extends Controller
                     'funding_source' => $fundingSource,
                     'amount' => $portionStr,
                     'record_date' => $repaymentDate->toDateString(),
-                    'vault_or_account' => $source->goal_title_snapshot,
-                    'notes' => "Restored to '{$source->goal_title_snapshot}' from Savings Loan {$lockedLoan->reference_code}"
+                    'vault_or_account' => $sourceGoalTitle,
+                    'notes' => "Restored to '{$sourceGoalTitle}' from Savings Loan {$lockedLoan->reference_code}"
                         . (!empty($validated['notes']) ? " • {$validated['notes']}" : ''),
                 ]);
 
@@ -384,10 +385,10 @@ class SavingsLoanController extends Controller
                     $this->recalculateGoalBalance($user->id, (int) $source->financial_goal_id);
                 }
 
-                $restoredDescriptions[] = "{$source->goal_title_snapshot} (+{$user->currency}" . number_format($portion, 2) . ")";
+                $restoredDescriptions[] = "{$sourceGoalTitle} (+{$user->currency}" . number_format($portion, 2) . ")";
                 $restoredMeta[] = [
                     'goal_id' => $source->financial_goal_id,
-                    'goal_title' => $source->goal_title_snapshot,
+                    'goal_title' => $sourceGoalTitle,
                     'amount' => $portionStr,
                 ];
             }
