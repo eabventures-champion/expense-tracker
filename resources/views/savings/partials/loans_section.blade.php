@@ -174,12 +174,33 @@
 
                         <!-- Action Buttons -->
                         <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 4px;">
-                            <button type="button"
-                                    class="btn btn-ivory btn-sm"
-                                    style="padding: 4px 9px; font-size: 11px;"
-                                    onclick="openLoanProcessModal({{ $loan->id }})">
-                                📋 View Process ({{ $loan->events->count() }})
-                            </button>
+                            <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                                <button type="button"
+                                        class="btn btn-ivory btn-sm"
+                                        style="padding: 4px 9px; font-size: 11px;"
+                                        onclick="openLoanProcessModal({{ $loan->id }})">
+                                    📋 View Process ({{ $loan->events->count() }})
+                                </button>
+                                <button type="button"
+                                        class="btn btn-ivory btn-sm"
+                                        style="padding: 4px 9px; font-size: 11px;"
+                                        title="Edit loan details, dates, or expense/balance split"
+                                        onclick='openEditSavingsLoanModal({
+                                            id: {{ $loan->id }},
+                                            ref: @json($loan->reference_code),
+                                            title: @json($loan->title),
+                                            purpose: @json($loan->purpose ?? ""),
+                                            borrowedDateIso: @json($loan->borrowed_date->toDateString()),
+                                            dueDateIso: @json($loan->due_date->toDateString()),
+                                            paymentMethodId: @json($loan->payment_method_id),
+                                            principal: {{ (float)$loan->principal_amount }},
+                                            immediateExpense: {{ (float)$loan->immediate_expense_amount }},
+                                            expenseCategoryId: @json($loan->expenseTransaction?->expense_category_id),
+                                            expenseSubcategoryId: @json($loan->expenseTransaction?->expense_subcategory_id)
+                                        })'>
+                                    ✎ Edit
+                                </button>
+                            </div>
                             @if(!$isRepaid)
                                 <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
                                     <button type="button"
@@ -333,6 +354,7 @@
                                     'balance_funded' => '#0EA5E9',
                                     'repayment' => '#2D9F78',
                                     'rescheduled' => '#E5A93C',
+                                    'edited' => '#646A7A',
                                     'settled' => '#1E1B2E',
                                     default => '#646A7A',
                                 };
@@ -342,6 +364,7 @@
                                     'balance_funded' => '💳',
                                     'repayment' => '↩',
                                     'rescheduled' => '📅',
+                                    'edited' => '✎',
                                     'settled' => '🏆',
                                     default => '•',
                                 };
@@ -645,6 +668,117 @@
                     <button type="button" class="btn btn-ivory" onclick="closeRescheduleLoanModal()">Cancel</button>
                     <button type="submit" class="btn btn-plum">Save New Due Date</button>
                 </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: EDIT SAVINGS VAULT LOAN -->
+<div id="editSavingsLoanModal" class="modal-backdrop" onclick="if(event.target === this) closeEditSavingsLoanModal()">
+    <div class="modal-box" style="max-width: 560px;">
+        <div class="modal-header">
+            <div>
+                <div style="font-size: 10.5px; color: #5CE0B5; text-transform: uppercase; font-weight: 700;">Edit Savings Loan</div>
+                <h3 id="edit_loan_modal_title" style="font-size: 16px;">Edit Savings Vault Loan</h3>
+            </div>
+            <button type="button" class="btn btn-coral btn-sm" onclick="closeEditSavingsLoanModal()">✕ Close</button>
+        </div>
+        <div class="modal-body" style="max-height: 78vh; overflow-y: auto;">
+            <form id="editSavingsLoanForm" method="POST" style="display: flex; flex-direction: column; gap: 13px;">
+                @csrf
+                @method('PUT')
+
+                <div class="form-grid" style="grid-template-columns: 1.4fr 1fr;">
+                    <div class="form-group">
+                        <label class="form-label">Loan Title</label>
+                        <input type="text" name="title" id="edit_loan_title" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Payment Method</label>
+                        <select name="payment_method_id" id="edit_loan_pm" class="form-control">
+                            @foreach($paymentMethods as $pm)
+                                <option value="{{ $pm->id }}">{{ $pm->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Purpose / Notes (Optional)</label>
+                    <input type="text" name="purpose" id="edit_loan_purpose" class="form-control">
+                </div>
+
+                <div class="form-grid" style="grid-template-columns: repeat(2, 1fr);">
+                    <div class="form-group">
+                        <label class="form-label">Borrowing Date</label>
+                        <input type="date" name="borrowed_date" id="edit_loan_borrowed_date" class="form-control mono" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Repayment Due Date</label>
+                        <input type="date" name="due_date" id="edit_loan_due_date" class="form-control mono" required>
+                    </div>
+                </div>
+
+                <!-- Immediate Expense vs Monthly Net Balance Split -->
+                <div style="background-color: #FFFBF2; border: 1px solid #F2D79B; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;">
+                        <label class="form-label" style="margin: 0;">Expensed Immediately ({{ $user->currency }})</label>
+                        <span class="mono" style="font-size: 11px; color: var(--text-muted);">
+                            Principal: <strong id="edit_loan_principal_disp" style="color: var(--text-dark);">—</strong>
+                        </span>
+                    </div>
+                    <input type="number"
+                           step="0.01"
+                           min="0"
+                           name="immediate_expense_amount"
+                           id="edit_loan_immediate_expense"
+                           class="form-control mono"
+                           oninput="updateEditLoanSplitPreview()">
+
+                    <div id="edit_loan_category_grid" class="form-grid" style="grid-template-columns: repeat(2, 1fr);">
+                        <div class="form-group" style="margin: 0;">
+                            <label class="form-label">Expense Category</label>
+                            <select name="expense_category_id" id="edit_loan_expense_category" class="form-control" onchange="syncEditLoanSubcategories()">
+                                @foreach($expenseCategories as $cat)
+                                    <option value="{{ $cat->id }}" data-subcategories='@json($cat->subcategories)'>{{ $cat->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin: 0;">
+                            <label class="form-label">Subcategory (Optional)</label>
+                            <select name="expense_subcategory_id" id="edit_loan_expense_subcategory" class="form-control">
+                                <option value="">General / Unspecified</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div style="background-color: #FFFFFF; border: 1px solid #E6CFA0; border-radius: 9px; padding: 8px 11px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; font-size: 11.5px;">
+                        <div>
+                            <div style="font-size: 9.5px; text-transform: uppercase; font-weight: 700; color: var(--text-muted);">Expensed Now</div>
+                            <div id="edit_loan_split_exp_disp" class="mono" style="font-size: 13px; font-weight: 800; color: var(--coral-dark); margin-top: 2px;">—</div>
+                        </div>
+                        <div>
+                            <div style="font-size: 9.5px; text-transform: uppercase; font-weight: 700; color: var(--text-muted);">Added to Monthly Balance</div>
+                            <div id="edit_loan_split_bal_disp" class="mono" style="font-size: 13px; font-weight: 800; color: var(--blue); margin-top: 2px;">—</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--ivory-border);">
+                    <button type="button"
+                            class="btn btn-coral btn-sm"
+                            onclick="confirmDeleteSavingsLoan()">
+                        Delete Loan & Restore Vault
+                    </button>
+                    <div style="display: inline-flex; gap: 8px;">
+                        <button type="button" class="btn btn-ivory" onclick="closeEditSavingsLoanModal()">Cancel</button>
+                        <button type="submit" class="btn btn-emerald">Save Loan Changes</button>
+                    </div>
+                </div>
+            </form>
+            <form id="deleteSavingsLoanForm" method="POST" style="display: none;">
+                @csrf
+                @method('DELETE')
             </form>
         </div>
     </div>

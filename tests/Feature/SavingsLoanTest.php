@@ -263,5 +263,31 @@ class SavingsLoanTest extends TestCase
         $summary = app(\App\Services\UnifiedFinancialEngine::class)->getExecutiveSummary($user, now());
         $this->assertSame('1090.00', (string) $summary['current_balance']['current']);
         $this->assertSame('600.00', (string) $summary['current_balance']['savings_loan_added_to_balance']);
+
+        // Edit the loan: rename title and adjust immediate expense from 400 -> 250 (750 added to balance)
+        $editRes = $this->actingAs($user)->put(route('savings.loans.update', $loan), [
+            'title' => 'Updated Bridge Loan',
+            'purpose' => 'Adjusted split',
+            'borrowed_date' => now()->toDateString(),
+            'due_date' => now()->addDays(45)->toDateString(),
+            'payment_method_id' => $pm->id,
+            'immediate_expense_amount' => '250.00',
+            'expense_category_id' => $category->id,
+        ]);
+        $editRes->assertRedirect();
+
+        $loan->refresh();
+        $this->assertSame('Updated Bridge Loan', $loan->title);
+        $this->assertSame('250.00', (string) $loan->immediate_expense_amount);
+        $this->assertSame('750.00', (string) $loan->added_to_monthly_balance);
+        $this->assertSame('250.00', (string) $loan->expenseTransaction->amount);
+
+        // Delete the loan and verify goal balance is fully restored and linked expense removed
+        $delRes = $this->actingAs($user)->delete(route('savings.loans.destroy', $loan));
+        $delRes->assertRedirect();
+
+        $goal1->refresh();
+        $this->assertSame('28500.00', (string) $goal1->current_amount);
+        $this->assertSame(0, SavingsLoan::where('user_id', $user->id)->count());
     }
 }

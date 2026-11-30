@@ -1333,6 +1333,91 @@
         document.getElementById('rescheduleLoanModal')?.classList.remove('open');
     }
 
+    let activeEditLoanState = null;
+
+    function openEditSavingsLoanModal(cfg) {
+        activeEditLoanState = cfg;
+        const form = document.getElementById('editSavingsLoanForm');
+        if (form) form.action = '/savings/loans/' + cfg.id;
+
+        const delForm = document.getElementById('deleteSavingsLoanForm');
+        if (delForm) delForm.action = '/savings/loans/' + cfg.id;
+
+        document.getElementById('edit_loan_modal_title').textContent = 'Edit ' + cfg.ref + ' — ' + cfg.title;
+        document.getElementById('edit_loan_title').value = cfg.title || '';
+        document.getElementById('edit_loan_purpose').value = cfg.purpose || '';
+        document.getElementById('edit_loan_borrowed_date').value = cfg.borrowedDateIso || '';
+        document.getElementById('edit_loan_due_date').value = cfg.dueDateIso || '';
+        if (cfg.paymentMethodId) {
+            document.getElementById('edit_loan_pm').value = cfg.paymentMethodId;
+        }
+
+        const principal = Number(cfg.principal || 0);
+        document.getElementById('edit_loan_principal_disp').textContent = savingsLoanCurrency + principal.toFixed(2);
+        const immInput = document.getElementById('edit_loan_immediate_expense');
+        immInput.max = principal.toFixed(2);
+        immInput.value = Number(cfg.immediateExpense || 0).toFixed(2);
+
+        const catSel = document.getElementById('edit_loan_expense_category');
+        if (catSel && cfg.expenseCategoryId) {
+            catSel.value = cfg.expenseCategoryId;
+        }
+        syncEditLoanSubcategories(cfg.expenseSubcategoryId || '');
+        updateEditLoanSplitPreview();
+
+        document.getElementById('editSavingsLoanModal')?.classList.add('open');
+        setTimeout(() => document.getElementById('edit_loan_title')?.focus(), 50);
+    }
+
+    function closeEditSavingsLoanModal() {
+        document.getElementById('editSavingsLoanModal')?.classList.remove('open');
+    }
+
+    function syncEditLoanSubcategories(preselectedSubId = null) {
+        const catSelect = document.getElementById('edit_loan_expense_category');
+        const subSelect = document.getElementById('edit_loan_expense_subcategory');
+        if (!catSelect || !subSelect) return;
+        const selectedOpt = catSelect.options[catSelect.selectedIndex];
+        subSelect.innerHTML = '<option value="">General / Unspecified</option>';
+        if (!selectedOpt) return;
+        try {
+            const subs = JSON.parse(selectedOpt.getAttribute('data-subcategories') || '[]');
+            subs.forEach(sub => {
+                const opt = document.createElement('option');
+                opt.value = sub.id;
+                opt.textContent = sub.name;
+                if (preselectedSubId && String(sub.id) === String(preselectedSubId)) {
+                    opt.selected = true;
+                }
+                subSelect.appendChild(opt);
+            });
+        } catch (e) {}
+    }
+
+    function updateEditLoanSplitPreview() {
+        if (!activeEditLoanState) return;
+        const principal = Number(activeEditLoanState.principal || 0);
+        const raw = parseFloat(document.getElementById('edit_loan_immediate_expense')?.value || '0');
+        const expNow = isNaN(raw) ? 0 : Math.max(0, Math.min(principal, raw));
+        const balAdd = Math.max(0, principal - expNow);
+
+        document.getElementById('edit_loan_split_exp_disp').textContent = savingsLoanCurrency + expNow.toFixed(2);
+        document.getElementById('edit_loan_split_bal_disp').textContent = '+' + savingsLoanCurrency + balAdd.toFixed(2);
+
+        const catGrid = document.getElementById('edit_loan_category_grid');
+        if (catGrid) {
+            catGrid.style.display = expNow > 0 ? 'grid' : 'none';
+        }
+    }
+
+    function confirmDeleteSavingsLoan() {
+        if (!activeEditLoanState) return;
+        const msg = 'Delete Savings Loan ' + activeEditLoanState.ref + ' ("' + activeEditLoanState.title + '")? This will reverse its withdrawal & linked expense and restore your Financial Goal balance.';
+        if (confirm(msg)) {
+            document.getElementById('deleteSavingsLoanForm')?.submit();
+        }
+    }
+
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
             closeSavingsTransferModal();
@@ -1344,6 +1429,7 @@
             closeLoanProcessModals();
             closeRepayLoanModal();
             closeRescheduleLoanModal();
+            closeEditSavingsLoanModal();
         }
     });
 </script>

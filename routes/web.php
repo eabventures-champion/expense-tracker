@@ -96,6 +96,8 @@ Route::middleware('auth')->group(function () {
     Route::put('/savings/records/{record}', [PlanningController::class, 'updateSavingsRecord'])->name('savings.records.update');
     Route::delete('/savings/records/{record}', [PlanningController::class, 'destroySavingsRecord'])->name('savings.records.destroy');
     Route::post('/savings/loans', [SavingsLoanController::class, 'store'])->name('savings.loans.store');
+    Route::put('/savings/loans/{loan}', [SavingsLoanController::class, 'update'])->name('savings.loans.update');
+    Route::delete('/savings/loans/{loan}', [SavingsLoanController::class, 'destroy'])->name('savings.loans.destroy');
     Route::post('/savings/loans/{loan}/repay', [SavingsLoanController::class, 'repay'])->name('savings.loans.repay');
     Route::post('/savings/loans/{loan}/reschedule', [SavingsLoanController::class, 'reschedule'])->name('savings.loans.reschedule');
 

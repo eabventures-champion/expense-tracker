@@ -508,6 +508,202 @@ class SavingsLoanController extends Controller
         );
     }
 
+    /**
+     * Edit an existing Savings Vault Loan's metadata, dates, payment method,
+     * and immediate-expense vs monthly-balance split, keeping linked records in sync.
+     */
+    public function update(Request $request, SavingsLoan $loan)
+    {
+        $user = $this->currentUser();
+        abort_if($loan->user_id !== $user->id, 403);
+
+        $principalFloat = round((float) $loan->principal_amount, 2);
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:180'],
+            'purpose' => ['nullable', 'string', 'max:600'],
+            'borrowed_date' => ['required', 'date'],
+            'due_date' => ['required', 'date', 'after_or_equal:borrowed_date'],
+            'payment_method_id' => ['nullable', 'exists:payment_methods,id'],
+            'immediate_expense_amount' => ['nullable', 'numeric', 'min:0', 'max:' . number_format($principalFloat, 2, '.', '')],
+            'expense_category_id' => ['nullable', 'exists:expense_categories,id'],
+            'expense_subcategory_id' => ['nullable', 'exists:expense_subcategories,id'],
+        ]);
+
+        $immediateFloat = array_key_exists('immediate_expense_amount', $validated) && $validated['immediate_expense_amount'] !== null && $validated['immediate_expense_amount'] !== ''
+            ? round((float) $validated['immediate_expense_amount'], 2)
+            : 0.00;
+
+        if ($immediateFloat > 0 && empty($validated['expense_category_id'])) {
+            throw ValidationException::withMessages([
+                'expense_category_id' => 'Please select an expense category for the portion expensed immediately.',
+            ]);
+        }
+
+        $immediateStr = number_format($immediateFloat, 2, '.', '');
+        $addedToBalanceStr = UnifiedFinancialEngine::sub($loan->principal_amount, $immediateStr);
+        if ((float) $addedToBalanceStr < 0) {
+            $addedToBalanceStr = '0.00';
+        }
+
+        $borrowedDate = Carbon::parse($validated['borrowed_date']);
+        $dueDate = Carbon::parse($validated['due_date']);
+
+        DB::transaction(function () use (
+            $loan,
+            $user,
+            $validated,
+            $immediateStr,
+            $addedToBalanceStr,
+            $borrowedDate,
+            $dueDate
+        ) {
+            $lockedLoan = SavingsLoan::with(['sources.financialGoal', 'expenseTransaction'])
+                ->where('id', $loan->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $dueChanged = $lockedLoan->due_date->toDateString() !== $dueDate->toDateString();
+
+            $lockedLoan->update([
+                'title' => $validated['title'],
+                'purpose' => $validated['purpose'] ?? null,
+                'notes' => $validated['purpose'] ?? null,
+                'borrowed_date' => $borrowedDate->toDateString(),
+                'due_date' => $dueDate->toDateString(),
+                'reschedule_count' => $dueChanged ? ((int) $lockedLoan->reschedule_count) + 1 : $lockedLoan->reschedule_count,
+                'payment_method_id' => $validated['payment_method_id'] ?? null,
+                'immediate_expense_amount' => $immediateStr,
+                'added_to_monthly_balance' => $addedToBalanceStr,
+            ]);
+
+            // Keep linked withdrawal SavingsRecords synced with title, date & payment method
+            foreach ($lockedLoan->sources as $source) {
+                if ($source->withdrawal_record_id) {
+                    $goalTitle = $source->financialGoal?->title ?? $source->goal_title_snapshot;
+                    SavingsRecord::where('id', $source->withdrawal_record_id)
+                        ->where('user_id', $user->id)
+                        ->update([
+                            'title' => "Savings Loan ({$lockedLoan->reference_code}): {$validated['title']}",
+                            'payment_method_id' => $validated['payment_method_id'] ?? null,
+                            'record_date' => $borrowedDate->toDateString(),
+                            'vault_or_account' => $goalTitle,
+                            'notes' => "Self-loan {$lockedLoan->reference_code} withdrawn from '{$goalTitle}' • Repayment due {$dueDate->format('d M Y')}",
+                        ]);
+                }
+            }
+
+            // Sync linked immediate expense Transaction (update, create, or remove if set to 0)
+            $sourcesLine = $lockedLoan->sources->map(function (SavingsLoanSource $s) use ($user) {
+                $gTitle = $s->financialGoal?->title ?? $s->goal_title_snapshot;
+                return "{$gTitle} ({$user->currency}" . number_format((float) $s->principal_taken, 2) . ")";
+            })->implode(' + ');
+
+            if ((float) $immediateStr > 0) {
+                $txPayload = [
+                    'expense_category_id' => $validated['expense_category_id'],
+                    'expense_subcategory_id' => $validated['expense_subcategory_id'] ?? null,
+                    'payment_method_id' => $validated['payment_method_id'] ?? null,
+                    'title' => $validated['title'] . " (Savings Loan {$lockedLoan->reference_code})",
+                    'amount' => $immediateStr,
+                    'transaction_date' => $borrowedDate->toDateString(),
+                    'notes' => "Expensed from Savings Vault Loan {$lockedLoan->reference_code} • Drawn from: {$sourcesLine} • Repayment Due: {$dueDate->format('d M Y')}"
+                        . (!empty($validated['purpose']) ? " • Purpose: {$validated['purpose']}" : ''),
+                ];
+
+                if ($lockedLoan->expenseTransaction) {
+                    $lockedLoan->expenseTransaction->update($txPayload);
+                } else {
+                    $tx = Transaction::create(array_merge($txPayload, [
+                        'user_id' => $user->id,
+                        'type' => 'expense',
+                        'currency' => $user->currency,
+                        'transaction_time' => now()->format('H:i:s'),
+                        'merchant_or_source' => 'Savings Vault Loan',
+                        'reference_code' => $lockedLoan->reference_code,
+                        'is_recurring' => false,
+                    ]));
+                    $lockedLoan->update(['expense_transaction_id' => $tx->id]);
+                }
+            } elseif ($lockedLoan->expenseTransaction) {
+                $oldTx = $lockedLoan->expenseTransaction;
+                $lockedLoan->update(['expense_transaction_id' => null]);
+                $oldTx->delete();
+            }
+
+            SavingsLoanEvent::create([
+                'savings_loan_id' => $lockedLoan->id,
+                'user_id' => $user->id,
+                'event_type' => 'edited',
+                'title' => 'Loan Details Updated',
+                'details' => "Updated '{$validated['title']}' • Expensed Now: {$user->currency}"
+                    . number_format((float) $immediateStr, 2)
+                    . " • Added to Monthly Balance: {$user->currency}"
+                    . number_format((float) $addedToBalanceStr, 2)
+                    . " • Due {$dueDate->format('d M Y')}.",
+                'amount' => $lockedLoan->principal_amount,
+                'event_date' => now()->toDateString(),
+                'meta' => [
+                    'immediate_expense_amount' => $immediateStr,
+                    'added_to_monthly_balance' => $addedToBalanceStr,
+                    'due_date' => $dueDate->toDateString(),
+                ],
+            ]);
+        });
+
+        return back()->with('success', "Savings Vault Loan {$loan->reference_code} updated.");
+    }
+
+    /**
+     * Delete a Savings Vault Loan and reverse its linked withdrawal/expense entries,
+     * restoring affected Financial Goal balances.
+     */
+    public function destroy(SavingsLoan $loan)
+    {
+        $user = $this->currentUser();
+        abort_if($loan->user_id !== $user->id, 403);
+
+        $refCode = $loan->reference_code;
+
+        DB::transaction(function () use ($loan, $user) {
+            $lockedLoan = SavingsLoan::with(['sources', 'expenseTransaction'])
+                ->where('id', $loan->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $affectedGoalIds = [];
+
+            foreach ($lockedLoan->sources as $source) {
+                if ($source->financial_goal_id) {
+                    $affectedGoalIds[] = (int) $source->financial_goal_id;
+                }
+                if ($source->withdrawal_record_id) {
+                    SavingsRecord::where('id', $source->withdrawal_record_id)
+                        ->where('user_id', $user->id)
+                        ->delete();
+                }
+            }
+
+            // Also remove any repayment deposits recorded specifically for this loan reference
+            SavingsRecord::where('user_id', $user->id)
+                ->where('title', 'like', "Loan Repayment ({$lockedLoan->reference_code}):%")
+                ->delete();
+
+            if ($lockedLoan->expenseTransaction) {
+                $oldTx = $lockedLoan->expenseTransaction;
+                $lockedLoan->update(['expense_transaction_id' => null]);
+                $oldTx->delete();
+            }
+
+            $lockedLoan->delete();
+
+            foreach (array_unique($affectedGoalIds) as $gid) {
+                $this->recalculateGoalBalance($user->id, $gid);
+            }
+        });
+
+        return back()->with('success', "Savings Vault Loan {$refCode} deleted and linked goal balances restored.");
+    }
+
     private function recalculateGoalBalance(int $userId, int $goalId): void
     {
         $goal = FinancialGoal::where('user_id', $userId)->find($goalId);
