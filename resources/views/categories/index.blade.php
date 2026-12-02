@@ -96,8 +96,22 @@
                             </div>
                         </td>
                         <td class="mono" style="text-align: right; font-weight: 700; white-space: nowrap;">
-                            {{ $user->currency }}{{ number_format((float)$cat->total_spent, 2) }}
-                            <div style="font-size: 10.5px; color: var(--text-muted); font-weight: 500;">{{ $cat->tx_count }} tx</div>
+                            @if($cat->tx_count > 0)
+                                <button type="button"
+                                        onclick="openCategorySpendModal({{ $cat->id }})"
+                                        title="View all {{ $cat->tx_count }} recorded {{ \Illuminate\Support\Str::plural('transaction', $cat->tx_count) }} in '{{ $cat->name }}'"
+                                        style="background: none; border: none; padding: 3px 6px; border-radius: 8px; cursor: pointer; text-align: right; font: inherit; color: var(--text-dark); transition: background-color 0.15s ease;"
+                                        onmouseover="this.style.backgroundColor='var(--ivory-alt)'"
+                                        onmouseout="this.style.backgroundColor='transparent'">
+                                    <span style="text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; color: {{ $cat->type === 'income' ? 'var(--emerald-dark)' : 'var(--blue)' }};">
+                                        {{ $user->currency }}{{ number_format((float)$cat->total_spent, 2) }}
+                                    </span>
+                                    <div style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">{{ $cat->tx_count }} tx ↗</div>
+                                </button>
+                            @else
+                                {{ $user->currency }}{{ number_format((float)$cat->total_spent, 2) }}
+                                <div style="font-size: 10.5px; color: var(--text-muted); font-weight: 500;">0 tx</div>
+                            @endif
                         </td>
                         <td style="text-align: right; white-space: nowrap;">
                             <div style="display: inline-flex; align-items: center; gap: 6px;">
@@ -120,6 +134,100 @@
         </table>
     </div>
 </section>
+
+<!-- CATEGORY RECORDED SPEND BREAKDOWN MODALS -->
+@foreach($categories as $cat)
+    @if($cat->tx_count > 0)
+        @php
+            $catMinDate = $cat->transactions->min(fn($t) => $t->transaction_date->toDateString());
+            $catMaxDate = $cat->transactions->max(fn($t) => $t->transaction_date->toDateString());
+        @endphp
+        <div id="categorySpendModal_{{ $cat->id }}" class="modal-backdrop category-spend-modal" onclick="if(event.target === this) closeCategorySpendModals()">
+            <div class="modal-box" style="max-width: 740px;">
+                <div class="modal-header" style="flex-wrap: wrap; gap: 10px;">
+                    <div>
+                        <div style="font-size: 10.5px; color: #5CE0B5; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">
+                            Category {{ ucfirst($cat->type) }} Breakdown • {{ $cat->tx_count }} {{ \Illuminate\Support\Str::plural('Entry', $cat->tx_count) }}
+                        </div>
+                        <h3 style="font-size: 16.5px; display: flex; align-items: center; gap: 8px; margin-top: 2px;">
+                            <span class="cat-swatch" style="background-color: {{ $cat->color }}; width: 10px; height: 10px;"></span>
+                            <span>{{ $cat->name }}</span>
+                        </h3>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <a href="{{ route('transactions.index', ['category_id' => $cat->id, 'type' => $cat->type, 'start_date' => $catMinDate, 'end_date' => $catMaxDate]) }}"
+                           class="btn btn-emerald btn-sm">
+                            Open in Ledger →
+                        </a>
+                        <button type="button" class="btn btn-coral btn-sm" onclick="closeCategorySpendModals()">✕ Close</button>
+                    </div>
+                </div>
+                <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
+                    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; background-color: var(--ivory-alt); border: 1px solid var(--ivory-border); border-radius: 12px; padding: 12px 14px;">
+                        <div style="min-width: 0;">
+                            <div style="font-size: 10.5px; text-transform: uppercase; font-weight: 700; color: var(--text-muted);">Recorded Items</div>
+                            <div class="mono" style="font-size: 14.5px; font-weight: 800; color: var(--text-dark); margin-top: 2px;">
+                                {{ $cat->tx_count }} {{ \Illuminate\Support\Str::plural('Transaction', $cat->tx_count) }}
+                            </div>
+                        </div>
+                        <div style="min-width: 0;">
+                            <div style="font-size: 10.5px; text-transform: uppercase; font-weight: 700; color: var(--text-muted);">Date Span</div>
+                            <div class="mono" style="font-size: 12px; font-weight: 700; color: var(--text-dark); margin-top: 4px;">
+                                {{ \Carbon\Carbon::parse($catMinDate)->format('d M Y') }}@if($catMinDate !== $catMaxDate) – {{ \Carbon\Carbon::parse($catMaxDate)->format('d M Y') }}@endif
+                            </div>
+                        </div>
+                        <div style="min-width: 0;">
+                            <div style="font-size: 10.5px; text-transform: uppercase; font-weight: 700; color: var(--text-muted);">Recorded Total</div>
+                            <div class="mono" style="font-size: 14.5px; font-weight: 800; color: {{ $cat->type === 'income' ? 'var(--emerald-dark)' : 'var(--coral-dark)' }}; margin-top: 2px;">
+                                {{ $cat->type === 'income' ? '+' : '-' }}{{ $user->currency }}{{ number_format((float)$cat->total_spent, 2) }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="table-wrap" style="border: 1px solid var(--ivory-border); border-radius: 12px; max-height: 410px; overflow-y: auto;">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Date &amp; Ref</th>
+                                    <th>Title &amp; Subcategory</th>
+                                    <th>Method</th>
+                                    <th style="text-align: right;">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach($cat->transactions as $catTx)
+                                    <tr>
+                                        <td class="mono" style="white-space: nowrap; font-size: 11.5px;">
+                                            <strong>{{ $catTx->transaction_date->format('d M Y') }}</strong>
+                                            <div style="font-size: 10px; color: var(--text-muted);">
+                                                {{ $catTx->reference_code }}@if($catTx->transaction_time) • {{ substr($catTx->transaction_time, 0, 5) }}@endif
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <strong style="font-size: 12.5px; color: var(--text-dark);">{{ $catTx->title }}</strong>
+                                            <div style="font-size: 11px; color: var(--text-muted);">
+                                                {{ $catTx->merchant_or_source ?: '—' }}
+                                                @if($catTx->subcategory)
+                                                    • <span style="font-weight: 600; color: var(--plum);">{{ $catTx->subcategory->name }}</span>
+                                                @endif
+                                            </div>
+                                        </td>
+                                        <td style="font-size: 12px; color: var(--text-muted); white-space: nowrap;">
+                                            {{ $catTx->paymentMethod?->name ?? '—' }}
+                                        </td>
+                                        <td class="mono" style="text-align: right; font-weight: 700; font-size: 12.5px; white-space: nowrap; color: {{ $catTx->type === 'income' ? 'var(--emerald-dark)' : 'var(--coral-dark)' }};">
+                                            {{ $catTx->type === 'income' ? '+' : '-' }}{{ $user->currency }}{{ number_format((float)$catTx->amount, 2) }}
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    @endif
+@endforeach
 
 <!-- MODAL 1: CREATE CUSTOM CATEGORY -->
 <div id="createCategoryModal" class="modal-backdrop" onclick="if(event.target === this) closeCategoryModal()">
@@ -442,12 +550,24 @@
         document.getElementById('editSubcategoryModal').classList.remove('open');
     }
 
+    function openCategorySpendModal(catId) {
+        closeCategorySpendModals();
+        document.getElementById('categorySpendModal_' + catId)?.classList.add('open');
+    }
+
+    function closeCategorySpendModals() {
+        document.querySelectorAll('.category-spend-modal.open').forEach(function (m) {
+            m.classList.remove('open');
+        });
+    }
+
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
             closeCategoryModal();
             closeEditCategoryModal();
             closeSubcategoryModal();
             closeEditSubcategoryModal();
+            closeCategorySpendModals();
         }
     });
 </script>

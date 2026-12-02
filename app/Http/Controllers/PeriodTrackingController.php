@@ -103,7 +103,14 @@ class PeriodTrackingController extends Controller
         $this->consolidateDuplicateCategories($user->id);
         UnifiedFinancialEngine::ensureDistinctUserCategoryColors($user->id);
 
-        $categories = ExpenseCategory::with(['subcategories', 'transactions'])
+        $categories = ExpenseCategory::with([
+            'subcategories',
+            'transactions' => fn ($q) => $q
+                ->with(['subcategory', 'paymentMethod'])
+                ->orderByDesc('transaction_date')
+                ->orderByDesc('transaction_time')
+                ->orderByDesc('id'),
+        ])
             ->where('user_id', $user->id)
             ->get()
             ->map(function (ExpenseCategory $cat) {

@@ -158,4 +158,54 @@ class TransactionBulkDeleteTest extends TestCase
         $ledger->assertSee('COMPOUNDED (2x)');
         $ledger->assertSee('GH¢75.00');
     }
+
+    public function test_categories_page_renders_clickable_recorded_spend_modal_with_category_expenses(): void
+    {
+        $user = User::factory()->create([
+            'approval_status' => 'approved',
+            'currency' => 'GH¢',
+        ]);
+
+        $cat = ExpenseCategory::create([
+            'user_id' => $user->id,
+            'name' => 'IPPC 2026',
+            'slug' => 'ippc-2026',
+            'type' => 'expense',
+            'color' => '#2D9F78',
+        ]);
+
+        $pm = PaymentMethod::create([
+            'user_id' => $user->id,
+            'name' => 'MTN MoMo',
+            'type' => 'mobile_money',
+        ]);
+
+        Transaction::create([
+            'user_id' => $user->id,
+            'expense_category_id' => $cat->id,
+            'payment_method_id' => $pm->id,
+            'title' => 'IPPC Registration',
+            'type' => 'expense',
+            'amount' => '1140.00',
+            'transaction_date' => '2026-11-12',
+        ]);
+
+        Transaction::create([
+            'user_id' => $user->id,
+            'expense_category_id' => $cat->id,
+            'payment_method_id' => $pm->id,
+            'title' => 'IPPC Flight & Bus',
+            'type' => 'expense',
+            'amount' => '1910.00',
+            'transaction_date' => '2026-11-15',
+        ]);
+
+        $res = $this->actingAs($user)->get(route('categories.index'));
+        $res->assertOk();
+        $res->assertSee('openCategorySpendModal(' . $cat->id . ')', false);
+        $res->assertSee('categorySpendModal_' . $cat->id, false);
+        $res->assertSee('IPPC Registration');
+        $res->assertSee('IPPC Flight &amp; Bus', false);
+        $res->assertSee('GH¢3,050.00');
+    }
 }
