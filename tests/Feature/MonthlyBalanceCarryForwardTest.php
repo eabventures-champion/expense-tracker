@@ -150,5 +150,25 @@ class MonthlyBalanceCarryForwardTest extends TestCase
         $expenses->assertOk();
         $expenses->assertSee('GH¢77.87');
         $expenses->assertSee('+GH¢212.87 carried from Nov');
+
+        // Filtering by Month & Year (e.g., only Nov 2026 or only Dec 2026)
+        $onlyNov = $this->actingAs($user)->get('/expenses?month_year=2026-11');
+        $onlyNov->assertOk();
+        $onlyNov->assertSee('Period: 2026-11-01 to 2026-11-30');
+        $onlyNov->assertSee('Nov 2026');
+        $onlyNov->assertSee('GH¢9,888.13');
+        $onlyNov->assertViewHas('transactions', function ($paginator) {
+            $titles = $paginator->getCollection()->flatten(1)->pluck('title');
+            return $titles->contains('November Expenses') && !$titles->contains('December Groceries');
+        });
+
+        $onlyDec = $this->actingAs($user)->get('/expenses?month_year=2026-12');
+        $onlyDec->assertOk();
+        $onlyDec->assertSee('Period: 2026-12-01 to 2026-12-31');
+        $onlyDec->assertSee('Dec 2026');
+        $onlyDec->assertViewHas('transactions', function ($paginator) {
+            $titles = $paginator->getCollection()->flatten(1)->pluck('title');
+            return $titles->contains('December Groceries') && !$titles->contains('November Expenses');
+        });
     }
 }

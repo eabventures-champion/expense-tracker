@@ -108,12 +108,26 @@
                 </select>
             </div>
             <div class="form-group">
+                <label class="form-label">Month &amp; Year</label>
+                <select name="month_year" id="txFilterMonthYear" class="form-control" onchange="syncDatesFromMonthSelect(this)">
+                    <option value="">Custom Date Range</option>
+                    @foreach($availableMonthOptions as $mOpt)
+                        <option value="{{ $mOpt['value'] }}"
+                                data-start="{{ $mOpt['start'] }}"
+                                data-end="{{ $mOpt['end'] }}"
+                                {{ $selectedMonthYear === $mOpt['value'] ? 'selected' : '' }}>
+                            {{ $mOpt['label'] }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="form-group">
                 <label class="form-label">From Date</label>
-                <input type="date" name="start_date" value="{{ $startDate }}" class="form-control mono">
+                <input type="date" name="start_date" id="txFilterStartDate" value="{{ $startDate }}" class="form-control mono" onchange="clearMonthSelectOnCustomDate()">
             </div>
             <div class="form-group">
                 <label class="form-label">To Date</label>
-                <input type="date" name="end_date" value="{{ $endDate }}" class="form-control mono">
+                <input type="date" name="end_date" id="txFilterEndDate" value="{{ $endDate }}" class="form-control mono" onchange="clearMonthSelectOnCustomDate()">
             </div>
             <div class="form-group" style="display: flex; flex-direction: row; gap: 6px;">
                 <button type="submit" class="btn btn-plum">Filter Ledger</button>
@@ -659,6 +673,27 @@
                 toggleCategoryBucket(bucketId, expand);
             }
         });
+    }
+
+    function syncDatesFromMonthSelect(selectEl) {
+        const opt = selectEl.options[selectEl.selectedIndex];
+        const startInput = document.getElementById('txFilterStartDate');
+        const endInput = document.getElementById('txFilterEndDate');
+        if (!opt || !startInput || !endInput) return;
+
+        const startVal = opt.getAttribute('data-start');
+        const endVal = opt.getAttribute('data-end');
+        if (startVal && endVal) {
+            startInput.value = startVal;
+            endInput.value = endVal;
+        }
+    }
+
+    function clearMonthSelectOnCustomDate() {
+        const monthSelect = document.getElementById('txFilterMonthYear');
+        if (monthSelect) {
+            monthSelect.value = '';
+        }
     }
 
     function openCompoundedTxModal(domGroupId) {

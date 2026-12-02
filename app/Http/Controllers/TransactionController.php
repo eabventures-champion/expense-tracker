@@ -45,8 +45,65 @@ class TransactionController extends Controller
         $categoryId = $request->query('category_id');
         $paymentMethodId = $request->query('payment_method_id');
         $search = trim((string) $request->query('q', ''));
-        $startDate = $request->query('start_date', now()->startOfMonth()->toDateString());
-        $endDate = $request->query('end_date', now()->endOfMonth()->toDateString());
+        $monthYearParam = trim((string) $request->query('month_year', ''));
+
+        if ($monthYearParam !== '' && preg_match('/^\d{4}-\d{2}$/', $monthYearParam)) {
+            $monthCarbon = Carbon::createFromFormat('Y-m', $monthYearParam);
+            $startDate = $monthCarbon->copy()->startOfMonth()->toDateString();
+            $endDate = $monthCarbon->copy()->endOfMonth()->toDateString();
+        } else {
+            $startDate = $request->query('start_date', now()->startOfMonth()->toDateString());
+            $endDate = $request->query('end_date', now()->endOfMonth()->toDateString());
+        }
+
+        // Detect whether the active date range matches a full calendar month (for the Month & Year dropdown)
+        $selectedMonthYear = '';
+        if ($startDate && $endDate) {
+            try {
+                $sCarbon = Carbon::parse($startDate);
+                $eCarbon = Carbon::parse($endDate);
+                if (
+                    $sCarbon->format('Y-m') === $eCarbon->format('Y-m')
+                    && $sCarbon->toDateString() === $sCarbon->copy()->startOfMonth()->toDateString()
+                    && $eCarbon->toDateString() === $eCarbon->copy()->endOfMonth()->toDateString()
+                ) {
+                    $selectedMonthYear = $sCarbon->format('Y-m');
+                }
+            } catch (\Throwable $e) {
+                $selectedMonthYear = '';
+            }
+        }
+
+        // Build Month & Year dropdown options (all months with transactions + all 12 months of current year)
+        $monthKeys = Transaction::where('user_id', $user->id)
+            ->selectRaw("DATE_FORMAT(transaction_date, '%Y-%m') as ym")
+            ->distinct()
+            ->pluck('ym')
+            ->filter()
+            ->all();
+
+        $currentYear = now()->year;
+        for ($m = 1; $m <= 12; $m++) {
+            $monthKeys[] = sprintf('%04d-%02d', $currentYear, $m);
+        }
+        if ($selectedMonthYear !== '') {
+            $monthKeys[] = $selectedMonthYear;
+        }
+
+        $availableMonthOptions = collect($monthKeys)
+            ->unique()
+            ->sortDesc()
+            ->values()
+            ->map(function (string $ym) {
+                $c = Carbon::createFromFormat('Y-m', $ym);
+                return [
+                    'value' => $ym,
+                    'label' => $c->format('M Y'),
+                    'start' => $c->copy()->startOfMonth()->toDateString(),
+                    'end' => $c->copy()->endOfMonth()->toDateString(),
+                ];
+            })
+            ->all();
 
         $baseQuery = Transaction::where('user_id', $user->id);
 
@@ -196,6 +253,8 @@ class TransactionController extends Controller
             'search',
             'startDate',
             'endDate',
+            'selectedMonthYear',
+            'availableMonthOptions',
             'transactions',
             'filteredExpenseTotal',
             'filteredIncomeTotal',
