@@ -346,6 +346,47 @@ class UnifiedFinancialEngine
     }
 
     /**
+     * Calculate cumulative net balance carried forward from all prior months strictly before $beforeDate.
+     * Ensures each month's opening balance equals the previous month's closing Monthly Net Balance.
+     */
+    public function calculateCarriedForwardBalance(int $userId, string $beforeDate): string
+    {
+        $priorIncome = number_format((float) Transaction::where('user_id', $userId)
+            ->where('type', 'income')
+            ->where('transaction_date', '<', $beforeDate)
+            ->sum('amount'), 2, '.', '');
+
+        $priorExpenses = number_format((float) Transaction::where('user_id', $userId)
+            ->where('type', 'expense')
+            ->where('transaction_date', '<', $beforeDate)
+            ->sum('amount'), 2, '.', '');
+
+        $priorSavingsDeposits = number_format((float) SavingsRecord::where('user_id', $userId)
+            ->where('action_type', 'deposit')
+            ->where('funding_source', 'monthly_income')
+            ->where('record_date', '<', $beforeDate)
+            ->sum('amount'), 2, '.', '');
+
+        $priorSavingsWithdrawals = number_format((float) SavingsRecord::where('user_id', $userId)
+            ->where('action_type', 'withdrawal')
+            ->where('funding_source', 'monthly_income')
+            ->where('record_date', '<', $beforeDate)
+            ->sum('amount'), 2, '.', '');
+
+        $priorIncomeFundedSavings = self::sub($priorSavingsDeposits, $priorSavingsWithdrawals);
+
+        $priorLoanInflows = '0.00';
+        if (Schema::hasTable('savings_loans')) {
+            $priorLoanInflows = number_format((float) SavingsLoan::where('user_id', $userId)
+                ->where('borrowed_date', '<', $beforeDate)
+                ->sum('principal_amount'), 2, '.', '');
+        }
+
+        $grossPrior = self::sub($priorIncome, $priorExpenses);
+        return self::add(self::sub($grossPrior, $priorIncomeFundedSavings), $priorLoanInflows);
+    }
+
+    /**
      * Build the 8 primary Dashboard Financial Summary indicators with previous-period comparisons.
      */
     public function getExecutiveSummary(User $user, ?Carbon $referenceDate = null): array
@@ -405,11 +446,14 @@ class UnifiedFinancialEngine
         $savingsLoanInflowsLastMonth = $this->sumSavingsLoanInflows($user->id, $prevMonthStart, $prevMonthEnd);
         $savingsLoanAddedToBalanceThisMonth = $this->sumSavingsLoanAddedToBalance($user->id, $monthStart, $monthEnd);
 
-        // 6. Current Balance (Net Cash Flow This Month = Monthly Income + Savings Loan Inflows - Monthly Expenses - Income-Funded Savings)
+        // 6. Current Balance (Monthly Net Balance = Carried Forward from Prior Months + Monthly Income + Savings Loan Inflows - Monthly Expenses - Income-Funded Savings)
+        $carriedForwardBalance = $this->calculateCarriedForwardBalance($user->id, $monthStart);
+        $carriedFromLabel = $now->copy()->subMonthNoOverflow()->format('M');
         $grossBalanceThisMonth = self::sub($incomeThisMonth, $expensesThisMonth);
-        $grossBalancePrevMonth = self::sub($incomeLastMonth, $expensesLastMonth);
-        $netCashFlowMonth = self::add(self::sub($grossBalanceThisMonth, $incomeFundedSavingsThisMonth), $savingsLoanInflowsThisMonth);
-        $netCashFlowPrevMonth = self::add(self::sub($grossBalancePrevMonth, $incomeFundedSavingsLastMonth), $savingsLoanInflowsLastMonth);
+        $thisMonthNetOnly = self::add(self::sub($grossBalanceThisMonth, $incomeFundedSavingsThisMonth), $savingsLoanInflowsThisMonth);
+        $netCashFlowMonth = self::add($carriedForwardBalance, $thisMonthNetOnly);
+        // Previous month's closing Monthly Net Balance equals the balance carried forward into this month
+        $netCashFlowPrevMonth = $carriedForwardBalance;
 
         // 8. Monthly Budget Remaining
         $activeBudget = Budget::where('user_id', $user->id)
@@ -459,6 +503,9 @@ class UnifiedFinancialEngine
             'current_balance' => array_merge(
                 self::percentageChange($netCashFlowMonth, $netCashFlowPrevMonth),
                 [
+                    'carried_forward' => $carriedForwardBalance,
+                    'carried_from_label' => $carriedFromLabel,
+                    'this_month_net' => $thisMonthNetOnly,
                     'gross_before_savings' => $grossBalanceThisMonth,
                     'income_funded_savings' => $incomeFundedSavingsThisMonth,
                     'free_capital_savings' => $freeCapitalSavingsThisMonth,
@@ -466,8 +513,10 @@ class UnifiedFinancialEngine
                     'savings_loan_added_to_balance' => $savingsLoanAddedToBalanceThisMonth,
                     'label' => 'Current Monthly Net Balance',
                     'comparison_label' => (float) $incomeFundedSavingsThisMonth > 0
-                        ? 'Income - Expenses - ' . ($user->currency ?: 'GH¢') . number_format((float) $incomeFundedSavingsThisMonth, 2) . ' Saved from Income'
-                        : 'Income minus expenses this month',
+                        ? ((float) $carriedForwardBalance != 0 ? 'Carried + ' : '') . 'Income - Expenses - ' . ($user->currency ?: 'GH¢') . number_format((float) $incomeFundedSavingsThisMonth, 2) . ' Saved from Income'
+                        : ((float) $carriedForwardBalance != 0
+                            ? 'Carried balance + Income minus expenses this month'
+                            : 'Income minus expenses this month'),
                 ]
             ),
             'total_savings' => array_merge(
@@ -905,14 +954,20 @@ class UnifiedFinancialEngine
         $budgetLimit = $budget ? (float) $budget->total_limit : (float) $user->overall_monthly_budget;
         $budgetUtilization = $budgetLimit > 0 ? round(((float) $totalExpense / $budgetLimit) * 100, 1) : 0.0;
 
+        $carriedForward = $this->calculateCarriedForwardBalance($user->id, $monthStart->toDateString());
+        $monthlyNetOnly = self::add(self::sub(self::sub($totalIncome, $totalExpense), $incomeFundedSavings), $savingsLoanInflows);
+
         return [
             'year' => $year,
             'month' => $month,
             'month_label' => $monthStart->format('F Y'),
             'total_expenditure' => $totalExpense,
             'total_income' => $totalIncome,
+            'carried_forward' => $carriedForward,
+            'carried_from_label' => $prevMonth->format('M'),
+            'this_month_net' => $monthlyNetOnly,
             'gross_cash_flow' => self::sub($totalIncome, $totalExpense),
-            'net_cash_flow' => self::add(self::sub(self::sub($totalIncome, $totalExpense), $incomeFundedSavings), $savingsLoanInflows),
+            'net_cash_flow' => self::add($carriedForward, $monthlyNetOnly),
             'savings_loan_inflows' => $savingsLoanInflows,
             'monthly_savings' => $monthlySavings,
             'income_funded_savings' => $incomeFundedSavings,

@@ -381,7 +381,15 @@
         <div class="kpi-cell bg-emerald">
             <div class="kpi-label">Total Monthly Income</div>
             <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$monthly['total_income'], 2) }}</div>
-            <div class="kpi-footer"><span>Net Cash Flow: {{ $user->currency }}{{ number_format((float)$monthly['net_cash_flow'], 2) }}</span></div>
+            <div class="kpi-footer" style="flex-direction: column; align-items: flex-start; gap: 2px;">
+                <span>Net Balance: {{ $user->currency }}{{ number_format((float)$monthly['net_cash_flow'], 2) }}</span>
+                @if((float)($monthly['carried_forward'] ?? 0) != 0)
+                    @php $mCf = (float) $monthly['carried_forward']; @endphp
+                    <span class="mono" style="font-size: 10.5px; color: {{ $mCf >= 0 ? 'var(--emerald-dark)' : 'var(--coral-dark)' }}; font-weight: 700;">
+                        {{ $mCf >= 0 ? '+' : '-' }}{{ $user->currency }}{{ number_format(abs($mCf), 2) }} carried from {{ $monthly['carried_from_label'] }}
+                    </span>
+                @endif
+            </div>
         </div>
         <div class="kpi-cell bg-mustard">
             <div class="kpi-label">Explicit Monthly Savings</div>

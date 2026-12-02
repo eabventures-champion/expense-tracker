@@ -132,6 +132,15 @@
         </div>
         <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$summary['current_balance']['current'], 2) }}</div>
         <div class="kpi-footer" style="flex-direction: column; align-items: flex-start; gap: 3px;">
+            @if((float)($summary['current_balance']['carried_forward'] ?? 0) != 0)
+                @php
+                    $cfVal = (float) $summary['current_balance']['carried_forward'];
+                    $thisMoNet = (float) ($summary['current_balance']['this_month_net'] ?? 0);
+                @endphp
+                <span class="mono" style="font-size: 10.5px; color: {{ $cfVal >= 0 ? 'var(--emerald-dark)' : 'var(--coral-dark)' }}; font-weight: 700;">
+                    {{ $cfVal >= 0 ? '+' : '-' }}{{ $user->currency }}{{ number_format(abs($cfVal), 2) }} carried from {{ $summary['current_balance']['carried_from_label'] }}
+                </span>
+            @endif
             <span>{{ $summary['current_balance']['comparison_label'] }}</span>
             @if((float)($summary['current_balance']['savings_loan_added_to_balance'] ?? 0) > 0)
                 <span class="mono" style="font-size: 10.5px; color: var(--blue); font-weight: 700;">
@@ -142,10 +151,14 @@
                     Includes {{ $user->currency }}{{ number_format((float)$summary['current_balance']['savings_loan_inflows'], 2) }} Savings Loan funding
                 </span>
             @endif
-            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 6px; flex-wrap: wrap;">
                 @if((float)($summary['current_balance']['income_funded_savings'] ?? 0) > 0)
                     <span class="mono" style="font-size: 10.5px; color: var(--text-muted);">
                         Gross before savings: {{ $user->currency }}{{ number_format((float)$summary['current_balance']['gross_before_savings'], 2) }}
+                    </span>
+                @elseif((float)($summary['current_balance']['carried_forward'] ?? 0) != 0)
+                    <span class="mono" style="font-size: 10.5px; color: var(--text-muted);">
+                        {{ substr($summary['month_label'], 0, 3) }} net: {{ $thisMoNet >= 0 ? '+' : '-' }}{{ $user->currency }}{{ number_format(abs($thisMoNet), 2) }}
                     </span>
                 @endif
                 <span class="mono" style="color: {{ (float)$summary['current_balance']['current'] >= 0 ? 'var(--blue)' : 'var(--coral-dark)' }}; font-weight: 700;">

@@ -1,0 +1,134 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\ExpenseCategory;
+use App\Models\PaymentMethod;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Services\UnifiedFinancialEngine;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Tests\TestCase;
+
+class MonthlyBalanceCarryForwardTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    public function test_previous_month_net_balance_carries_forward_and_absorbs_new_month_expenses(): void
+    {
+        $user = User::factory()->create([
+            'approval_status' => 'approved',
+            'currency' => 'GH¢',
+        ]);
+
+        $expenseCat = ExpenseCategory::create([
+            'user_id' => $user->id,
+            'name' => 'Living Expenses',
+            'slug' => 'living-expenses',
+            'type' => 'expense',
+            'color' => '#E66D55',
+        ]);
+
+        $incomeCat = ExpenseCategory::create([
+            'user_id' => $user->id,
+            'name' => 'Salary',
+            'slug' => 'salary',
+            'type' => 'income',
+            'color' => '#2D9F78',
+        ]);
+
+        $pm = PaymentMethod::create([
+            'user_id' => $user->id,
+            'name' => 'MTN MoMo',
+            'type' => 'mobile_money',
+        ]);
+
+        // November 2026: Income GH¢10,101.00 - Expense GH¢9,888.13 = GH¢212.87 net balance
+        Transaction::create([
+            'user_id' => $user->id,
+            'expense_category_id' => $incomeCat->id,
+            'payment_method_id' => $pm->id,
+            'title' => 'November Income',
+            'type' => 'income',
+            'amount' => '10101.00',
+            'transaction_date' => '2026-11-05',
+            'transaction_time' => '09:00:00',
+        ]);
+
+        Transaction::create([
+            'user_id' => $user->id,
+            'expense_category_id' => $expenseCat->id,
+            'payment_method_id' => $pm->id,
+            'title' => 'November Expenses',
+            'type' => 'expense',
+            'amount' => '9888.13',
+            'transaction_date' => '2026-11-29',
+            'transaction_time' => '15:00:00',
+        ]);
+
+        // December 2026: GH¢0.00 income, GH¢135.00 expenses -> Net should be 212.87 - 135.00 = 77.87
+        Transaction::create([
+            'user_id' => $user->id,
+            'expense_category_id' => $expenseCat->id,
+            'payment_method_id' => $pm->id,
+            'title' => 'December Groceries',
+            'type' => 'expense',
+            'amount' => '135.00',
+            'transaction_date' => '2026-12-02',
+            'transaction_time' => '11:00:00',
+        ]);
+
+        // January 2027: GH¢0.00 income, GH¢50.00 expenses -> Carry 77.87 - 50.00 = 27.87
+        Transaction::create([
+            'user_id' => $user->id,
+            'expense_category_id' => $expenseCat->id,
+            'payment_method_id' => $pm->id,
+            'title' => 'January Transport',
+            'type' => 'expense',
+            'amount' => '50.00',
+            'transaction_date' => '2027-01-03',
+            'transaction_time' => '08:30:00',
+        ]);
+
+        /** @var UnifiedFinancialEngine $engine */
+        $engine = app(UnifiedFinancialEngine::class);
+
+        // November check
+        $novSummary = $engine->getExecutiveSummary($user, Carbon::parse('2026-11-29'));
+        $this->assertSame('0.00', $novSummary['current_balance']['carried_forward']);
+        $this->assertSame('212.87', $novSummary['current_balance']['current']);
+
+        // December check
+        $decSummary = $engine->getExecutiveSummary($user, Carbon::parse('2026-12-02'));
+        $this->assertSame('212.87', $decSummary['current_balance']['carried_forward']);
+        $this->assertSame('Nov', $decSummary['current_balance']['carried_from_label']);
+        $this->assertSame('-135.00', $decSummary['current_balance']['this_month_net']);
+        $this->assertSame('77.87', $decSummary['current_balance']['current']);
+        $this->assertSame('212.87', $decSummary['current_balance']['previous']);
+
+        // January check (multi-month carry-forward across year boundary)
+        $janSummary = $engine->getExecutiveSummary($user, Carbon::parse('2027-01-03'));
+        $this->assertSame('77.87', $janSummary['current_balance']['carried_forward']);
+        $this->assertSame('Dec', $janSummary['current_balance']['carried_from_label']);
+        $this->assertSame('27.87', $janSummary['current_balance']['current']);
+
+        // Monthly overview check
+        $decMonthly = $engine->getMonthlyOverview($user, 2026, 12);
+        $this->assertSame('212.87', $decMonthly['carried_forward']);
+        $this->assertSame('77.87', $decMonthly['net_cash_flow']);
+
+        // Dashboard view renders carried forward balance and resulting surplus
+        $dashboard = $this->actingAs($user)->get('/dashboard?date=2026-12-02&month=12&year=2026');
+        $dashboard->assertOk();
+        $dashboard->assertSee('GH¢77.87');
+        $dashboard->assertSee('+GH¢212.87 carried from Nov');
+        $dashboard->assertSee('Dec net: -GH¢135.00');
+
+        // Period Explorer Monthly tab renders carried forward balance
+        $tracking = $this->actingAs($user)->get('/tracking?tab=monthly&year=2026&month=12');
+        $tracking->assertOk();
+        $tracking->assertSee('Net Balance: GH¢77.87');
+        $tracking->assertSee('+GH¢212.87 carried from Nov');
+    }
+}
