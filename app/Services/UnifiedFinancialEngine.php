@@ -354,11 +354,11 @@ class UnifiedFinancialEngine
         $todayStr = $now->toDateString();
         $yesterdayStr = $now->copy()->subDay()->toDateString();
 
-        // Week ranges (Monday to Sunday)
-        $weekStart = $now->copy()->startOfWeek(Carbon::MONDAY)->toDateString();
-        $weekEnd = $now->copy()->endOfWeek(Carbon::SUNDAY)->toDateString();
-        $prevWeekStart = $now->copy()->subWeek()->startOfWeek(Carbon::MONDAY)->toDateString();
-        $prevWeekEnd = $now->copy()->subWeek()->endOfWeek(Carbon::SUNDAY)->toDateString();
+        // Week ranges (Sunday to Saturday)
+        $weekStart = $now->copy()->startOfWeek(Carbon::SUNDAY)->toDateString();
+        $weekEnd = $now->copy()->endOfWeek(Carbon::SATURDAY)->toDateString();
+        $prevWeekStart = $now->copy()->subWeek()->startOfWeek(Carbon::SUNDAY)->toDateString();
+        $prevWeekEnd = $now->copy()->subWeek()->endOfWeek(Carbon::SATURDAY)->toDateString();
 
         // Month ranges
         $monthStart = $now->copy()->startOfMonth()->toDateString();
@@ -495,7 +495,7 @@ class UnifiedFinancialEngine
 
     /**
      * Build the interactive Spending Breakdown Explorer for any selected Year & Month.
-     * Reconciles Month Total -> Week 1..5 Totals -> Monday..Sunday Daily Breakdowns -> Exact Transactions.
+     * Reconciles Month Total -> Week 1..5 Totals -> Sunday..Saturday Daily Breakdowns -> Exact Transactions.
      */
     public function getSpendingBreakdownExplorer(User $user, int $year, int $month): array
     {
@@ -691,13 +691,13 @@ class UnifiedFinancialEngine
     }
 
     /**
-     * Weekly Overview Report (Monday to Sunday around selected date).
+     * Weekly Overview Report (Sunday to Saturday around selected date).
      */
     public function getWeeklyOverview(User $user, string $referenceDateStr): array
     {
         $ref = Carbon::parse($referenceDateStr);
-        $weekStart = $ref->copy()->startOfWeek(Carbon::MONDAY);
-        $weekEnd = $ref->copy()->endOfWeek(Carbon::SUNDAY);
+        $weekStart = $ref->copy()->startOfWeek(Carbon::SUNDAY);
+        $weekEnd = $ref->copy()->endOfWeek(Carbon::SATURDAY);
 
         $prevWeekStart = $weekStart->copy()->subWeek();
         $prevWeekEnd = $weekEnd->copy()->subWeek();

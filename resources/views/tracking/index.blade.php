@@ -310,7 +310,7 @@
     <div class="grid-2">
         <section class="section-block theme-ivory">
             <div class="section-header">
-                <h3 class="section-title">Monday to Sunday Breakdown ({{ $weekly['week_label'] }})</h3>
+                <h3 class="section-title">Sunday to Saturday Breakdown ({{ $weekly['week_label'] }})</h3>
                 <div style="display: flex; gap: 6px;">
                     <a href="{{ route('tracking.index', ['tab' => 'weekly', 'date' => $weekly['prev_week_date']]) }}" class="btn btn-ivory btn-sm">← Prev Week</a>
                     <a href="{{ route('tracking.index', ['tab' => 'weekly', 'date' => $weekly['next_week_date']]) }}" class="btn btn-ivory btn-sm">Next Week →</a>

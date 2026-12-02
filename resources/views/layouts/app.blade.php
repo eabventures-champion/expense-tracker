@@ -3872,8 +3872,8 @@
         {
             kicker: 'Step 2 of 6 • Hierarchical Drill-Down Engine',
             title: 'Spending Breakdown Explorer (Month → Week 1–4 → Daily)',
-            body: 'In the Spending Breakdown Explorer on the Dashboard (and the Period Explorer page), you can click Week 1, Week 2, Week 3, or Week 4 to inspect Monday–Sunday spending pills and see the exact transactions recorded inside that week.',
-            tip: 'Tip: Click any Monday–Sunday day card to jump straight to that date\'s daily ledger.'
+            body: 'In the Spending Breakdown Explorer on the Dashboard (and the Period Explorer page), you can click Week 1, Week 2, Week 3, or Week 4 to inspect Sunday–Saturday spending pills and see the exact transactions recorded inside that week.',
+            tip: 'Tip: Click any Sunday–Saturday day card to jump straight to that date\'s daily ledger.'
         },
         {
             kicker: 'Step 3 of 6 • Interactive Analytics & Presentation Mode',

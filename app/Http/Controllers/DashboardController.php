@@ -55,8 +55,8 @@ class DashboardController extends Controller
 
         // Period-specific transaction lists for the clickable KPI card modals (Today, This Week, This Month, This Year, Monthly Income)
         $todayDateStr = $referenceCarbon->toDateString();
-        $weekStartStr = $referenceCarbon->copy()->startOfWeek(Carbon::MONDAY)->toDateString();
-        $weekEndStr = $referenceCarbon->copy()->endOfWeek(Carbon::SUNDAY)->toDateString();
+        $weekStartStr = $referenceCarbon->copy()->startOfWeek(Carbon::SUNDAY)->toDateString();
+        $weekEndStr = $referenceCarbon->copy()->endOfWeek(Carbon::SATURDAY)->toDateString();
         $monthStartStr = $referenceCarbon->copy()->startOfMonth()->toDateString();
         $monthEndStr = $referenceCarbon->copy()->endOfMonth()->toDateString();
         $yearStartStr = $referenceCarbon->copy()->startOfYear()->toDateString();
@@ -76,10 +76,21 @@ class DashboardController extends Controller
             return $d >= $monthStartStr && $d <= $monthEndStr;
         })->values();
 
-        $kpiExpensesWeek = $kpiExpensesYear->filter(function (Transaction $tx) use ($weekStartStr, $weekEndStr) {
-            $d = $tx->transaction_date->toDateString();
-            return $d >= $weekStartStr && $d <= $weekEndStr;
-        })->values();
+        if ($weekStartStr < $yearStartStr || $weekEndStr > $yearEndStr) {
+            $kpiExpensesWeek = Transaction::with(['category', 'subcategory', 'paymentMethod'])
+                ->where('user_id', $user->id)
+                ->where('type', 'expense')
+                ->whereBetween('transaction_date', [$weekStartStr, $weekEndStr])
+                ->orderByDesc('transaction_date')
+                ->orderByDesc('transaction_time')
+                ->orderByDesc('id')
+                ->get();
+        } else {
+            $kpiExpensesWeek = $kpiExpensesYear->filter(function (Transaction $tx) use ($weekStartStr, $weekEndStr) {
+                $d = $tx->transaction_date->toDateString();
+                return $d >= $weekStartStr && $d <= $weekEndStr;
+            })->values();
+        }
 
         $kpiExpensesToday = $kpiExpensesYear->filter(function (Transaction $tx) use ($todayDateStr) {
             return $tx->transaction_date->toDateString() === $todayDateStr;

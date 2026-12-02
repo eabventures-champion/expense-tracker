@@ -500,7 +500,7 @@
             <div class="feature-card">
                 <div class="feature-icon" style="background-color: rgba(45, 159, 120, 0.12); color: var(--emerald);">01</div>
                 <h3>Hierarchical Period Explorer</h3>
-                <p>Drill down seamlessly from Annual totals to Monthly overviews, Week 1–4 blocks, Monday–Sunday strips, and exact daily transactions.</p>
+                <p>Drill down seamlessly from Annual totals to Monthly overviews, Week 1–4 blocks, Sunday–Saturday strips, and exact daily transactions.</p>
             </div>
             <div class="feature-card">
                 <div class="feature-icon" style="background-color: rgba(229, 169, 60, 0.14); color: #C88F28;">02</div>

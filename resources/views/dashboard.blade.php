@@ -240,7 +240,7 @@
             <!-- Weekly Breakdown Progress Bars -->
             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
                 <span style="font-size: 13px; font-weight: 600; color: #F7F8FA;">Weekly distribution</span>
-                <span style="font-size: 11.5px; color: #A3A7BA;">Select a week to inspect Monday → Sunday ledger</span>
+                <span style="font-size: 11.5px; color: #A3A7BA;">Select a week to inspect Sunday → Saturday ledger</span>
             </div>
 
             <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px;">
@@ -264,7 +264,7 @@
                 @endforeach
             </div>
 
-            <!-- Drill-down Container: Week -> Monday..Sunday -> Exact Transactions -->
+            <!-- Drill-down Container: Week -> Sunday..Saturday -> Exact Transactions -->
             @foreach($explorer['weeks'] as $wNum => $wData)
                 <div id="weekDrilldown_{{ $wNum }}" class="week-drilldown-panel" style="display: {{ $wNum === 4 ? 'block' : 'none' }}; background-color: rgba(0, 0, 0, 0.22); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 16px;">
                     <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
@@ -279,7 +279,7 @@
                         </span>
                     </div>
 
-                    <!-- Monday..Sunday Pill Strip -->
+                    <!-- Sunday..Saturday Pill Strip -->
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 8px; margin-bottom: 16px;">
                         @foreach($wData['days'] as $dayItem)
                             <a href="{{ route('tracking.index', ['tab' => 'daily', 'date' => $dayItem['date']]) }}"
