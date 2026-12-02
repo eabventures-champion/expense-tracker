@@ -112,7 +112,18 @@ class ReportAndSettingsController extends Controller
         $explicitSavings = $this->engine->sumExplicitSavings($user->id, $startDate, $endDate);
         $incomeFundedSavings = $this->engine->sumIncomeFundedSavings($user->id, $startDate, $endDate);
         $freeCapitalSavings = $this->engine->sumFreeCapitalSavings($user->id, $startDate, $endDate);
-        $netBalance = UnifiedFinancialEngine::sub($grossBalance, $incomeFundedSavings);
+        $savingsLoanInflows = $this->engine->sumSavingsLoanInflows($user->id, $startDate, $endDate);
+        $carriedForwardBalance = $startDate
+            ? $this->engine->calculateCarriedForwardBalance($user->id, $startDate)
+            : '0.00';
+        $carriedFromLabel = $startDate
+            ? Carbon::parse($startDate)->subDay()->format('M')
+            : null;
+        $periodNetOnly = UnifiedFinancialEngine::add(
+            UnifiedFinancialEngine::sub($grossBalance, $incomeFundedSavings),
+            $savingsLoanInflows
+        );
+        $netBalance = UnifiedFinancialEngine::add($carriedForwardBalance, $periodNetOnly);
 
         $categorySummary = UnifiedFinancialEngine::assignDistinctCategoryColors(
             $transactions->where('type', 'expense')
@@ -157,6 +168,8 @@ class ReportAndSettingsController extends Controller
             'totalIncome',
             'grossBalance',
             'netBalance',
+            'carriedForwardBalance',
+            'carriedFromLabel',
             'explicitSavings',
             'incomeFundedSavings',
             'freeCapitalSavings',
@@ -210,7 +223,18 @@ class ReportAndSettingsController extends Controller
         $explicitSavings = $this->engine->sumExplicitSavings($user->id, $startDate, $endDate);
         $incomeFundedSavings = $this->engine->sumIncomeFundedSavings($user->id, $startDate, $endDate);
         $freeCapitalSavings = $this->engine->sumFreeCapitalSavings($user->id, $startDate, $endDate);
-        $netBalance = UnifiedFinancialEngine::sub($grossBalance, $incomeFundedSavings);
+        $savingsLoanInflows = $this->engine->sumSavingsLoanInflows($user->id, $startDate, $endDate);
+        $carriedForwardBalance = $startDate
+            ? $this->engine->calculateCarriedForwardBalance($user->id, $startDate)
+            : '0.00';
+        $carriedFromLabel = $startDate
+            ? Carbon::parse($startDate)->subDay()->format('M')
+            : null;
+        $periodNetOnly = UnifiedFinancialEngine::add(
+            UnifiedFinancialEngine::sub($grossBalance, $incomeFundedSavings),
+            $savingsLoanInflows
+        );
+        $netBalance = UnifiedFinancialEngine::add($carriedForwardBalance, $periodNetOnly);
 
         $savingsRecords = \App\Models\SavingsRecord::with(['financialGoal', 'paymentMethod'])
             ->where('user_id', $user->id)

@@ -140,7 +140,13 @@
     <div class="kpi-cell bg-blue">
         <div class="kpi-label">Net Cash Flow Position</div>
         <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$netBalance, 2) }}</div>
-        <div class="kpi-footer">
+        <div class="kpi-footer" style="flex-direction: column; align-items: flex-start; gap: 2px;">
+            @if((float)($carriedForwardBalance ?? 0) != 0)
+                @php $repCf = (float) $carriedForwardBalance; @endphp
+                <span class="mono" style="font-size: 10.5px; color: {{ $repCf >= 0 ? 'var(--emerald-dark)' : 'var(--coral-dark)' }}; font-weight: 700;">
+                    {{ $repCf >= 0 ? '+' : '-' }}{{ $user->currency }}{{ number_format(abs($repCf), 2) }} carried from {{ $carriedFromLabel }}
+                </span>
+            @endif
             <span>
                 @if((float)($incomeFundedSavings ?? 0) > 0)
                     Gross before savings: {{ $user->currency }}{{ number_format((float)($grossBalance ?? $netBalance), 2) }}
