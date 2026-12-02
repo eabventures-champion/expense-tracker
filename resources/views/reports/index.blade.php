@@ -171,13 +171,24 @@
         ->groupBy(fn ($tx) => $tx->type . '|' . ($tx->expense_category_id ?: 'uncat'))
         ->sortByDesc(fn ($items) => (float) $items->sum('amount'));
     $defaultExpandedReportCats = $reportCategoryGroups->count() <= 1;
+    $statementInflowTotal = (float) $transactions->where('type', 'income')->sum('amount');
+    $statementOutflowTotal = (float) $transactions->where('type', 'expense')->sum('amount');
+    $statementNetTotal = $statementInflowTotal - $statementOutflowTotal;
 @endphp
 <section class="section-block theme-ivory">
     <div class="section-header">
         <div>
             <h3 class="section-title">Itemised Transaction Statement ({{ $startDate }} to {{ $endDate }})</h3>
-            <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
-                {{ $transactions->count() }} reconciled {{ \Illuminate\Support\Str::plural('record', $transactions->count()) }} across {{ $reportCategoryGroups->count() }} {{ \Illuminate\Support\Str::plural('category', $reportCategoryGroups->count()) }}
+            <div style="font-size: 12px; color: var(--text-muted); margin-top: 3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span>{{ $transactions->count() }} reconciled {{ \Illuminate\Support\Str::plural('record', $transactions->count()) }} across {{ $reportCategoryGroups->count() }} {{ \Illuminate\Support\Str::plural('category', $reportCategoryGroups->count()) }}</span>
+                <span>•</span>
+                <span class="mono" style="font-weight: 700; color: var(--emerald-dark);">Inflow: +{{ $user->currency }}{{ number_format($statementInflowTotal, 2) }}</span>
+                <span>•</span>
+                <span class="mono" style="font-weight: 700; color: var(--coral-dark);">Outflow: -{{ $user->currency }}{{ number_format($statementOutflowTotal, 2) }}</span>
+                <span>•</span>
+                <span class="mono" style="font-weight: 800; color: {{ $statementNetTotal >= 0 ? 'var(--blue)' : 'var(--coral-dark)' }};">
+                    Statement Net: {{ $statementNetTotal >= 0 ? '+' : '-' }}{{ $user->currency }}{{ number_format(abs($statementNetTotal), 2) }}
+                </span>
             </div>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
