@@ -388,9 +388,14 @@ class UnifiedFinancialEngine
 
     /**
      * Build the 8 primary Dashboard Financial Summary indicators with previous-period comparisons.
+     * Supports an optional custom From -> To date range ($customStartDate, $customEndDate).
      */
-    public function getExecutiveSummary(User $user, ?Carbon $referenceDate = null): array
-    {
+    public function getExecutiveSummary(
+        User $user,
+        ?Carbon $referenceDate = null,
+        ?string $customStartDate = null,
+        ?string $customEndDate = null
+    ): array {
         $now = ($referenceDate ?? Carbon::now())->copy();
         $todayStr = $now->toDateString();
         $yesterdayStr = $now->copy()->subDay()->toDateString();
@@ -401,11 +406,36 @@ class UnifiedFinancialEngine
         $prevWeekStart = $now->copy()->subWeek()->startOfWeek(Carbon::SUNDAY)->toDateString();
         $prevWeekEnd = $now->copy()->subWeek()->endOfWeek(Carbon::SATURDAY)->toDateString();
 
-        // Month ranges
-        $monthStart = $now->copy()->startOfMonth()->toDateString();
-        $monthEnd = $now->copy()->endOfMonth()->toDateString();
-        $prevMonthStart = $now->copy()->subMonthNoOverflow()->startOfMonth()->toDateString();
-        $prevMonthEnd = $now->copy()->subMonthNoOverflow()->endOfMonth()->toDateString();
+        // Month or Custom From -> To range
+        $defaultMonthStart = $now->copy()->startOfMonth()->toDateString();
+        $defaultMonthEnd = $now->copy()->endOfMonth()->toDateString();
+        $isCustomRange = $customStartDate !== null
+            && $customEndDate !== null
+            && ($customStartDate !== $defaultMonthStart || $customEndDate !== $defaultMonthEnd);
+
+        if ($isCustomRange) {
+            $rangeStartCarbon = Carbon::parse($customStartDate);
+            $rangeEndCarbon = Carbon::parse($customEndDate);
+            if ($rangeStartCarbon->gt($rangeEndCarbon)) {
+                [$rangeStartCarbon, $rangeEndCarbon] = [$rangeEndCarbon, $rangeStartCarbon];
+            }
+            $monthStart = $rangeStartCarbon->toDateString();
+            $monthEnd = $rangeEndCarbon->toDateString();
+            $spanDays = $rangeStartCarbon->diffInDays($rangeEndCarbon) + 1;
+            $prevMonthEndCarbon = $rangeStartCarbon->copy()->subDay();
+            $prevMonthStartCarbon = $prevMonthEndCarbon->copy()->subDays($spanDays - 1);
+            $prevMonthStart = $prevMonthStartCarbon->toDateString();
+            $prevMonthEnd = $prevMonthEndCarbon->toDateString();
+            $periodShortLabel = $rangeStartCarbon->format('d M') . ' – ' . $rangeEndCarbon->format('d M');
+            $periodComparisonLabel = 'vs ' . $prevMonthStartCarbon->format('d M') . ' – ' . $prevMonthEndCarbon->format('d M');
+        } else {
+            $monthStart = $defaultMonthStart;
+            $monthEnd = $defaultMonthEnd;
+            $prevMonthStart = $now->copy()->subMonthNoOverflow()->startOfMonth()->toDateString();
+            $prevMonthEnd = $now->copy()->subMonthNoOverflow()->endOfMonth()->toDateString();
+            $periodShortLabel = $now->format('M');
+            $periodComparisonLabel = 'vs ' . $now->copy()->subMonthNoOverflow()->format('F');
+        }
 
         // Year ranges
         $yearStart = $now->copy()->startOfYear()->toDateString();
@@ -448,7 +478,9 @@ class UnifiedFinancialEngine
 
         // 6. Current Balance (Monthly Net Balance = Carried Forward from Prior Months + Monthly Income + Savings Loan Inflows - Monthly Expenses - Income-Funded Savings)
         $carriedForwardBalance = $this->calculateCarriedForwardBalance($user->id, $monthStart);
-        $carriedFromLabel = $now->copy()->subMonthNoOverflow()->format('M');
+        $carriedFromLabel = $isCustomRange
+            ? Carbon::parse($monthStart)->subDay()->format('d M')
+            : $now->copy()->subMonthNoOverflow()->format('M');
         $grossBalanceThisMonth = self::sub($incomeThisMonth, $expensesThisMonth);
         $thisMonthNetOnly = self::add(self::sub($grossBalanceThisMonth, $incomeFundedSavingsThisMonth), $savingsLoanInflowsThisMonth);
         $netCashFlowMonth = self::add($carriedForwardBalance, $thisMonthNetOnly);
@@ -472,9 +504,16 @@ class UnifiedFinancialEngine
             : 0.0;
 
         return [
+            'is_custom_range' => $isCustomRange,
+            'period_start' => $monthStart,
+            'period_end' => $monthEnd,
             'reference_date' => $todayStr,
-            'reference_label' => $now->format('l, j F Y'),
-            'month_label' => $now->format('F Y'),
+            'reference_label' => $isCustomRange
+                ? Carbon::parse($monthStart)->format('d M Y') . ' → ' . Carbon::parse($monthEnd)->format('d M Y')
+                : $now->format('l, j F Y'),
+            'month_label' => $isCustomRange
+                ? Carbon::parse($monthStart)->format('d M') . ' – ' . Carbon::parse($monthEnd)->format('d M Y')
+                : $now->format('F Y'),
             'year_label' => $now->format('Y'),
             'expenses_today' => array_merge(
                 self::percentageChange($expensesToday, $expensesYesterday),
@@ -486,7 +525,10 @@ class UnifiedFinancialEngine
             ),
             'expenses_month' => array_merge(
                 self::percentageChange($expensesThisMonth, $expensesLastMonth),
-                ['label' => 'Total Expenses This Month', 'comparison_label' => 'vs ' . $now->copy()->subMonthNoOverflow()->format('F')]
+                [
+                    'label' => $isCustomRange ? 'Expenses (' . $periodShortLabel . ')' : 'Total Expenses This Month',
+                    'comparison_label' => $periodComparisonLabel,
+                ]
             ),
             'expenses_year' => array_merge(
                 self::percentageChange($expensesThisYear, $expensesLastYear),
@@ -495,9 +537,9 @@ class UnifiedFinancialEngine
             'income_month' => array_merge(
                 self::percentageChange($incomeThisMonth, $incomeLastMonth),
                 [
-                    'label' => 'Total Income (' . $now->format('M') . ')',
+                    'label' => 'Total Income (' . $periodShortLabel . ')',
                     'annual_income' => $incomeThisYear,
-                    'comparison_label' => 'vs ' . $now->copy()->subMonthNoOverflow()->format('F'),
+                    'comparison_label' => $periodComparisonLabel,
                 ]
             ),
             'current_balance' => array_merge(

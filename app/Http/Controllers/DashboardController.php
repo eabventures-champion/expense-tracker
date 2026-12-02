@@ -27,13 +27,35 @@ class DashboardController extends Controller
         $user = $this->currentUser();
 
         $now = now();
-        $selectedDate = $request->query('date', $now->toDateString());
-        $referenceCarbon = Carbon::parse($selectedDate);
-        $selectedYear = (int) $request->query('year', $referenceCarbon->year);
-        $selectedMonth = (int) $request->query('month', $referenceCarbon->month);
+        $startDateParam = $request->query('start_date');
+        $endDateParam = $request->query('end_date');
+
+        if ($startDateParam && $endDateParam) {
+            $startCarbon = Carbon::parse($startDateParam);
+            $endCarbon = Carbon::parse($endDateParam);
+            if ($startCarbon->gt($endCarbon)) {
+                [$startCarbon, $endCarbon] = [$endCarbon, $startCarbon];
+            }
+            $horizonStartDate = $startCarbon->toDateString();
+            $horizonEndDate = $endCarbon->toDateString();
+            // If viewing the current calendar month (1st to last day), anchor "Today" to today; otherwise anchor to the end of the chosen range
+            $isCurrentFullMonth = $horizonStartDate === $now->copy()->startOfMonth()->toDateString()
+                && $horizonEndDate === $now->copy()->endOfMonth()->toDateString();
+            $referenceCarbon = $isCurrentFullMonth ? $now->copy() : $endCarbon->copy();
+            $selectedDate = $referenceCarbon->toDateString();
+            $selectedYear = (int) $request->query('year', $endCarbon->year);
+            $selectedMonth = (int) $request->query('month', $endCarbon->month);
+        } else {
+            $selectedDate = $request->query('date', $now->toDateString());
+            $referenceCarbon = Carbon::parse($selectedDate);
+            $selectedYear = (int) $request->query('year', $referenceCarbon->year);
+            $selectedMonth = (int) $request->query('month', $referenceCarbon->month);
+            $horizonStartDate = $referenceCarbon->copy()->startOfMonth()->toDateString();
+            $horizonEndDate = $referenceCarbon->copy()->endOfMonth()->toDateString();
+        }
         $activePeriod = $request->query('period', 'monthly'); // daily, weekly, monthly, quarterly, yearly
 
-        $summary = $this->engine->getExecutiveSummary($user, $referenceCarbon);
+        $summary = $this->engine->getExecutiveSummary($user, $referenceCarbon, $horizonStartDate, $horizonEndDate);
         $explorer = $this->engine->getSpendingBreakdownExplorer($user, $selectedYear, $selectedMonth);
         $monthlyOverview = $this->engine->getMonthlyOverview($user, $selectedYear, $selectedMonth);
         $weeklyOverview = $this->engine->getWeeklyOverview($user, $selectedDate);
@@ -53,12 +75,12 @@ class DashboardController extends Controller
             ->flatten(1)
             ->values();
 
-        // Period-specific transaction lists for the clickable KPI card modals (Today, This Week, This Month, This Year, Monthly Income)
+        // Period-specific transaction lists for the clickable KPI card modals (Today, This Week, This Month/Range, This Year, Period Income)
         $todayDateStr = $referenceCarbon->toDateString();
         $weekStartStr = $referenceCarbon->copy()->startOfWeek(Carbon::SUNDAY)->toDateString();
         $weekEndStr = $referenceCarbon->copy()->endOfWeek(Carbon::SATURDAY)->toDateString();
-        $monthStartStr = $referenceCarbon->copy()->startOfMonth()->toDateString();
-        $monthEndStr = $referenceCarbon->copy()->endOfMonth()->toDateString();
+        $monthStartStr = $horizonStartDate;
+        $monthEndStr = $horizonEndDate;
         $yearStartStr = $referenceCarbon->copy()->startOfYear()->toDateString();
         $yearEndStr = $referenceCarbon->copy()->endOfYear()->toDateString();
 
@@ -71,10 +93,21 @@ class DashboardController extends Controller
             ->orderByDesc('id')
             ->get();
 
-        $kpiExpensesMonth = $kpiExpensesYear->filter(function (Transaction $tx) use ($monthStartStr, $monthEndStr) {
-            $d = $tx->transaction_date->toDateString();
-            return $d >= $monthStartStr && $d <= $monthEndStr;
-        })->values();
+        if ($monthStartStr < $yearStartStr || $monthEndStr > $yearEndStr) {
+            $kpiExpensesMonth = Transaction::with(['category', 'subcategory', 'paymentMethod'])
+                ->where('user_id', $user->id)
+                ->where('type', 'expense')
+                ->whereBetween('transaction_date', [$monthStartStr, $monthEndStr])
+                ->orderByDesc('transaction_date')
+                ->orderByDesc('transaction_time')
+                ->orderByDesc('id')
+                ->get();
+        } else {
+            $kpiExpensesMonth = $kpiExpensesYear->filter(function (Transaction $tx) use ($monthStartStr, $monthEndStr) {
+                $d = $tx->transaction_date->toDateString();
+                return $d >= $monthStartStr && $d <= $monthEndStr;
+            })->values();
+        }
 
         if ($weekStartStr < $yearStartStr || $weekEndStr > $yearEndStr) {
             $kpiExpensesWeek = Transaction::with(['category', 'subcategory', 'paymentMethod'])
@@ -148,6 +181,8 @@ class DashboardController extends Controller
             'selectedYear',
             'selectedMonth',
             'selectedDate',
+            'horizonStartDate',
+            'horizonEndDate',
             'activePeriod',
             'summary',
             'explorer',

@@ -27,18 +27,21 @@
             <a href="{{ route('tracking.index', ['tab' => 'explorer', 'year' => $selectedYear, 'month' => $selectedMonth]) }}" class="btn btn-emerald btn-sm">Open Period Explorer →</a>
         </div>
         <div class="horizon-controls-group" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <label style="font-size: 12px; font-weight: 600; color: var(--text-muted);">Reference Date:</label>
-            <input type="date" name="date" value="{{ $selectedDate }}" class="form-control mono" style="padding: 6px 10px; font-size: 12px;">
-            <select name="month" class="form-control" style="padding: 6px 10px; font-size: 12px;">
+            <label for="horizonStartDate" style="font-size: 12px; font-weight: 600; color: var(--text-muted);">From:</label>
+            <input type="date" name="start_date" id="horizonStartDate" value="{{ $horizonStartDate }}" class="form-control mono" style="padding: 6px 10px; font-size: 12px;">
+            <label for="horizonEndDate" style="font-size: 12px; font-weight: 600; color: var(--text-muted);">To:</label>
+            <input type="date" name="end_date" id="horizonEndDate" value="{{ $horizonEndDate }}" class="form-control mono" style="padding: 6px 10px; font-size: 12px;">
+            <select name="month" id="horizonMonthSelect" class="form-control" style="padding: 6px 10px; font-size: 12px;" onchange="syncHorizonDatesFromMonthYear()">
                 @for($m = 1; $m <= 12; $m++)
                     <option value="{{ $m }}" {{ $selectedMonth === $m ? 'selected' : '' }}>
                         {{ \Carbon\Carbon::createFromDate($selectedYear, $m, 1)->format('F') }}
                     </option>
                 @endfor
             </select>
-            <select name="year" class="form-control mono" style="padding: 6px 10px; font-size: 12px;">
-                <option value="2026" {{ $selectedYear === 2026 ? 'selected' : '' }}>2026</option>
-                <option value="2025" {{ $selectedYear === 2025 ? 'selected' : '' }}>2025</option>
+            <select name="year" id="horizonYearSelect" class="form-control mono" style="padding: 6px 10px; font-size: 12px;" onchange="syncHorizonDatesFromMonthYear()">
+                @for($y = now()->year + 1; $y >= 2024; $y--)
+                    <option value="{{ $y }}" {{ $selectedYear === $y ? 'selected' : '' }}>{{ $y }}</option>
+                @endfor
             </select>
             <button type="submit" class="btn btn-plum btn-sm">Apply Horizon</button>
         </div>
@@ -77,10 +80,10 @@
         </div>
     </div>
 
-    <!-- 3. Total Expenses This Month (CLICKABLE TO VIEW ITEMS MODAL) -->
-    <div class="kpi-cell bg-coral" onclick="openKpiBreakdownModal('month')" style="cursor: pointer;" title="Click to view Expenses This Month items">
+    <!-- 3. Total Expenses This Month / Selected Range (CLICKABLE TO VIEW ITEMS MODAL) -->
+    <div class="kpi-cell bg-coral" onclick="openKpiBreakdownModal('month')" style="cursor: pointer;" title="Click to view Expenses in selected period">
         <div class="kpi-top">
-            <span class="kpi-label">Expenses This Month</span>
+            <span class="kpi-label">{{ !empty($summary['is_custom_range']) ? $summary['expenses_month']['label'] : 'Expenses This Month' }}</span>
             <span class="delta-tag {{ $summary['expenses_month']['direction'] === 'up' ? 'up-bad' : 'down-good' }}">
                 {{ $summary['expenses_month']['direction'] === 'up' ? '▲' : '▼' }} {{ abs($summary['expenses_month']['percentage']) }}%
             </span>
@@ -1343,6 +1346,25 @@
             closeKpiBreakdownModal();
         }
     });
+    function syncHorizonDatesFromMonthYear() {
+        const monthEl = document.getElementById('horizonMonthSelect');
+        const yearEl = document.getElementById('horizonYearSelect');
+        const startEl = document.getElementById('horizonStartDate');
+        const endEl = document.getElementById('horizonEndDate');
+        if (!monthEl || !yearEl || !startEl || !endEl) return;
+
+        const year = parseInt(yearEl.value, 10);
+        const month = parseInt(monthEl.value, 10);
+        if (isNaN(year) || isNaN(month)) return;
+
+        const mm = String(month).padStart(2, '0');
+        const lastDay = new Date(year, month, 0).getDate();
+        const dd = String(lastDay).padStart(2, '0');
+
+        startEl.value = year + '-' + mm + '-01';
+        endEl.value = year + '-' + mm + '-' + dd;
+    }
+
     function selectExplorerWeek(weekNum) {
         document.querySelectorAll('.week-drilldown-panel').forEach(el => el.style.display = 'none');
         const target = document.getElementById('weekDrilldown_' + weekNum);

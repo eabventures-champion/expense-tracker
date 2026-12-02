@@ -184,5 +184,17 @@ class MonthlyBalanceCarryForwardTest extends TestCase
         $decReport->assertOk();
         $decReport->assertSee('GH¢77.87');
         $decReport->assertSee('+GH¢212.87 carried from Nov');
+
+        // Dashboard From -> To date range support
+        $dashNovRange = $this->actingAs($user)->get('/dashboard?start_date=2026-11-01&end_date=2026-11-30&month=11&year=2026');
+        $dashNovRange->assertOk();
+        $dashNovRange->assertSee('GH¢10,101.00');
+        $dashNovRange->assertSee('GH¢9,888.13');
+        $dashNovRange->assertSee('GH¢212.87');
+
+        $dashCustomRange = $this->actingAs($user)->get('/dashboard?start_date=2026-11-01&end_date=2026-11-15');
+        $dashCustomRange->assertOk();
+        $dashCustomRange->assertSee('01 Nov 2026 → 15 Nov 2026');
+        $dashCustomRange->assertSee('GH¢10,101.00');
     }
 }
