@@ -113,14 +113,14 @@
         }
     }
 </style>
-<section class="section-block theme-ivory always-collapsible-card" id="txFilterSectionCard">
-    <div class="section-header collapsible-form-header" onclick="toggleCollapsibleCard('txFilterSectionCard', 'always')" style="flex-wrap: nowrap; gap: 8px;">
+<section class="section-block theme-ivory mobile-collapsible-card" id="txFilterSectionCard">
+    <div class="section-header collapsible-form-header" onclick="toggleCollapsibleCard('txFilterSectionCard', 'mobile')" style="flex-wrap: nowrap; gap: 8px;">
         <div style="display: flex; align-items: center; gap: 7px; min-width: 0;">
-            <span class="collapsible-chevron-badge mono">▸</span>
+            <span class="collapsible-chevron-badge mono mobile-only-collapse-el">▸</span>
             <h3 class="section-title" style="font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Search, Filter &amp; Record Transactions</h3>
         </div>
         <button type="button"
-                class="btn btn-ivory btn-sm collapsible-toggle-btn"
+                class="btn btn-ivory btn-sm collapsible-toggle-btn mobile-only-collapse-el"
                 data-expand-label="Filter ▾"
                 data-hide-label="Hide ▴"
                 style="padding: 3px 9px; font-size: 10.5px; border-radius: 9999px; font-weight: 700; flex-shrink: 0;">
