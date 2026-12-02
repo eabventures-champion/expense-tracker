@@ -48,27 +48,22 @@ class TransactionController extends Controller
         $startDate = $request->query('start_date', now()->startOfMonth()->toDateString());
         $endDate = $request->query('end_date', now()->endOfMonth()->toDateString());
 
-        $query = Transaction::with(['category', 'subcategory', 'paymentMethod', 'receipts'])
-            ->where('user_id', $user->id);
-
-        if ($type && in_array($type, ['expense', 'income'], true)) {
-            $query->where('type', $type);
-        }
+        $baseQuery = Transaction::where('user_id', $user->id);
 
         if ($categoryId) {
-            $query->where('expense_category_id', $categoryId);
+            $baseQuery->where('expense_category_id', $categoryId);
         }
 
         if ($paymentMethodId) {
-            $query->where('payment_method_id', $paymentMethodId);
+            $baseQuery->where('payment_method_id', $paymentMethodId);
         }
 
         if ($startDate && $endDate) {
-            $query->whereBetween('transaction_date', [$startDate, $endDate]);
+            $baseQuery->whereBetween('transaction_date', [$startDate, $endDate]);
         }
 
         if ($search !== '') {
-            $query->where(function ($q) use ($search) {
+            $baseQuery->where(function ($q) use ($search) {
                 $q->where('title', 'like', "%{$search}%")
                     ->orWhere('merchant_or_source', 'like', "%{$search}%")
                     ->orWhere('notes', 'like', "%{$search}%")
@@ -76,8 +71,15 @@ class TransactionController extends Controller
             });
         }
 
-        $filteredExpenseTotal = (clone $query)->where('type', 'expense')->sum('amount');
-        $filteredIncomeTotal = (clone $query)->where('type', 'income')->sum('amount');
+        // Compute KPI summary totals across both inflows and outflows for the filtered period
+        // (without forcing type='expense' or type='income' to zero out the opposite side).
+        $filteredExpenseTotal = (clone $baseQuery)->where('type', 'expense')->sum('amount');
+        $filteredIncomeTotal = (clone $baseQuery)->where('type', 'income')->sum('amount');
+
+        $query = (clone $baseQuery)->with(['category', 'subcategory', 'paymentMethod', 'receipts']);
+        if ($type && in_array($type, ['expense', 'income'], true)) {
+            $query->where('type', $type);
+        }
         $filteredIncomeFundedSavings = $this->engine->sumIncomeFundedSavings($user->id, $startDate, $endDate);
         $filteredSavingsLoanInflows = ($startDate && $endDate)
             ? $this->engine->sumSavingsLoanInflows($user->id, $startDate, $endDate)
