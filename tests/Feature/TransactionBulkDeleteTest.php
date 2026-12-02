@@ -108,4 +108,54 @@ class TransactionBulkDeleteTest extends TestCase
         $this->assertDatabaseHas('transactions', ['id' => $txKeep->id]);
         $this->assertDatabaseHas('transactions', ['id' => $otherUserTx->id]);
     }
+
+    public function test_dashboard_manage_link_passes_full_date_span_for_cross_month_compounded_items(): void
+    {
+        $user = User::factory()->create([
+            'approval_status' => 'approved',
+            'currency' => 'GH¢',
+        ]);
+
+        $cat = ExpenseCategory::create([
+            'user_id' => $user->id,
+            'name' => 'Food & Groceries',
+            'slug' => 'food-groceries-span',
+            'type' => 'expense',
+            'color' => '#2D9F78',
+        ]);
+
+        Transaction::create([
+            'user_id' => $user->id,
+            'expense_category_id' => $cat->id,
+            'title' => 'Waakye',
+            'type' => 'expense',
+            'amount' => '40.00',
+            'transaction_date' => '2026-11-10',
+        ]);
+
+        Transaction::create([
+            'user_id' => $user->id,
+            'expense_category_id' => $cat->id,
+            'title' => 'Waakye',
+            'type' => 'expense',
+            'amount' => '35.00',
+            'transaction_date' => '2026-12-02',
+        ]);
+
+        $dash = $this->actingAs($user)->get(route('dashboard'));
+        $dash->assertOk();
+        $dash->assertSee('Manage (2)');
+        $dash->assertSee('start_date=2026-11-10', false);
+        $dash->assertSee('end_date=2026-12-02', false);
+
+        $ledger = $this->actingAs($user)->get(route('transactions.index', [
+            'q' => 'Waakye',
+            'type' => 'expense',
+            'start_date' => '2026-11-10',
+            'end_date' => '2026-12-02',
+        ]));
+        $ledger->assertOk();
+        $ledger->assertSee('COMPOUNDED (2x)');
+        $ledger->assertSee('GH¢75.00');
+    }
 }

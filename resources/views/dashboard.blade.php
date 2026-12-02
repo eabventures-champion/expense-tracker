@@ -610,6 +610,8 @@
                         $tx = $rGroup->first();
                         $rCount = $rGroup->count();
                         $rTotal = $rGroup->sum(fn($i) => (float) $i->amount);
+                        $rMinDate = $rGroup->min(fn($i) => $i->transaction_date->toDateString());
+                        $rMaxDate = $rGroup->max(fn($i) => $i->transaction_date->toDateString());
                         $rMethods = $rGroup->map(fn($i) => $i->paymentMethod?->name)->filter()->unique()->implode(', ') ?: '—';
                         $rSubcategories = $rGroup->map(fn($i) => $i->subcategory?->name)->filter()->unique()->values();
                     @endphp
@@ -677,7 +679,7 @@
                                         <button type="submit" class="btn btn-ivory btn-sm" title="Delete">✕</button>
                                     </form>
                                 @else
-                                    <a href="{{ route('transactions.index', ['q' => $tx->title]) }}" class="btn btn-ivory btn-sm" style="padding: 3px 8px; font-size: 11px;">
+                                    <a href="{{ route('transactions.index', ['q' => $tx->title, 'type' => $tx->type, 'start_date' => $rMinDate, 'end_date' => $rMaxDate]) }}" class="btn btn-ivory btn-sm" style="padding: 3px 8px; font-size: 11px;">
                                         Manage ({{ $rCount }})
                                     </a>
                                 @endif
