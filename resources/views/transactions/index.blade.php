@@ -432,10 +432,44 @@
                         </div>
                     </div>
 
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background-color: var(--ivory-alt); border: 1px solid var(--ivory-border); border-radius: 10px; padding: 8px 12px;">
+                        <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; font-weight: 700; color: var(--text-dark); margin: 0;">
+                            <input type="checkbox"
+                                   id="selectAll_{{ $domTxGroupId }}"
+                                   onchange="toggleAllCompoundedRows('{{ $domTxGroupId }}', this.checked)"
+                                   style="width: 15px; height: 15px; accent-color: var(--coral-dark); cursor: pointer;">
+                            <span>Select all ({{ $txGroupItems->count() }})</span>
+                            <span id="selectedCount_{{ $domTxGroupId }}" class="mono" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">• 0 selected</span>
+                        </label>
+                        <form id="bulkDeleteForm_{{ $domTxGroupId }}"
+                              action="{{ route('transactions.bulk-destroy') }}"
+                              method="POST"
+                              style="margin: 0;"
+                              onsubmit="return submitCompoundedBulkDelete('{{ $domTxGroupId }}')">
+                            @csrf
+                            @method('DELETE')
+                            <div id="bulkDeleteInputs_{{ $domTxGroupId }}"></div>
+                            <button type="submit"
+                                    id="bulkDeleteBtn_{{ $domTxGroupId }}"
+                                    class="btn btn-coral btn-sm"
+                                    style="padding: 5px 11px; font-size: 11.5px; opacity: 0.45; cursor: not-allowed;"
+                                    disabled>
+                                🗑 Delete Selected (0)
+                            </button>
+                        </form>
+                    </div>
+
                     <div class="table-wrap" style="border: 1px solid var(--ivory-border); border-radius: 12px; overflow: hidden;">
                         <table class="data-table">
                             <thead>
                                 <tr>
+                                    <th style="width: 34px; text-align: center;">
+                                        <input type="checkbox"
+                                               id="selectAllHead_{{ $domTxGroupId }}"
+                                               aria-label="Select all occurrences"
+                                               onchange="toggleAllCompoundedRows('{{ $domTxGroupId }}', this.checked)"
+                                               style="width: 15px; height: 15px; accent-color: var(--coral-dark); cursor: pointer;">
+                                    </th>
                                     <th>Date & Ref</th>
                                     <th>Title & Merchant</th>
                                     <th>Method</th>
@@ -446,6 +480,15 @@
                             <tbody>
                                 @foreach($txGroupItems as $subTx)
                                     <tr>
+                                        <td style="text-align: center; width: 34px;">
+                                            <input type="checkbox"
+                                                   class="compounded-row-check"
+                                                   data-group="{{ $domTxGroupId }}"
+                                                   value="{{ $subTx->id }}"
+                                                   aria-label="Select {{ $subTx->title }} on {{ $subTx->transaction_date->format('d M Y') }}"
+                                                   onchange="syncCompoundedBulkState('{{ $domTxGroupId }}')"
+                                                   style="width: 15px; height: 15px; accent-color: var(--coral-dark); cursor: pointer;">
+                                        </td>
                                         <td class="mono" style="white-space: nowrap; font-size: 11.5px;">
                                             <strong>{{ $subTx->transaction_date->format('d M Y') }}</strong>
                                             <div style="font-size: 10px; color: var(--text-muted);">
@@ -610,6 +653,67 @@
 
     function openCompoundedTxModal(domGroupId) {
         document.getElementById('modal_' + domGroupId)?.classList.add('open');
+        syncCompoundedBulkState(domGroupId);
+    }
+
+    function toggleAllCompoundedRows(domGroupId, checked) {
+        document.querySelectorAll('.compounded-row-check[data-group="' + domGroupId + '"]').forEach(function (cb) {
+            cb.checked = checked;
+        });
+        syncCompoundedBulkState(domGroupId);
+    }
+
+    function syncCompoundedBulkState(domGroupId) {
+        const boxes = Array.from(document.querySelectorAll('.compounded-row-check[data-group="' + domGroupId + '"]'));
+        const selected = boxes.filter(function (cb) { return cb.checked; });
+        const count = selected.length;
+
+        const barCheck = document.getElementById('selectAll_' + domGroupId);
+        const headCheck = document.getElementById('selectAllHead_' + domGroupId);
+        const allChecked = boxes.length > 0 && count === boxes.length;
+        const someChecked = count > 0 && count < boxes.length;
+
+        [barCheck, headCheck].forEach(function (el) {
+            if (!el) return;
+            el.checked = allChecked;
+            el.indeterminate = someChecked;
+        });
+
+        const countEl = document.getElementById('selectedCount_' + domGroupId);
+        if (countEl) {
+            countEl.textContent = '• ' + count + ' selected';
+            countEl.style.color = count > 0 ? 'var(--coral-dark)' : 'var(--text-muted)';
+        }
+
+        const btn = document.getElementById('bulkDeleteBtn_' + domGroupId);
+        if (btn) {
+            btn.disabled = count === 0;
+            btn.textContent = '🗑 Delete Selected (' + count + ')';
+            btn.style.opacity = count === 0 ? '0.45' : '1';
+            btn.style.cursor = count === 0 ? 'not-allowed' : 'pointer';
+        }
+    }
+
+    function submitCompoundedBulkDelete(domGroupId) {
+        const selected = Array.from(document.querySelectorAll('.compounded-row-check[data-group="' + domGroupId + '"]:checked'));
+        if (selected.length === 0) {
+            return false;
+        }
+        const label = selected.length === 1 ? '1 selected occurrence' : selected.length + ' selected occurrences';
+        if (!confirm('Delete ' + label + ' from your ledger? This cannot be undone.')) {
+            return false;
+        }
+        const container = document.getElementById('bulkDeleteInputs_' + domGroupId);
+        if (!container) return false;
+        container.innerHTML = '';
+        selected.forEach(function (cb) {
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = 'transaction_ids[]';
+            input.value = cb.value;
+            container.appendChild(input);
+        });
+        return true;
     }
 
     function closeCompoundedTxModals() {

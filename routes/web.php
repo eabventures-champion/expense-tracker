@@ -50,6 +50,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/expenses', [TransactionController::class, 'expenses'])->name('expenses.index');
     Route::get('/income', [TransactionController::class, 'income'])->name('income.index');
     Route::post('/transactions', [TransactionController::class, 'store'])->name('transactions.store');
+    Route::delete('/transactions/bulk-destroy', [TransactionController::class, 'bulkDestroy'])->name('transactions.bulk-destroy');
     Route::put('/transactions/{transaction}', [TransactionController::class, 'update'])->name('transactions.update');
     Route::delete('/transactions/{transaction}', [TransactionController::class, 'destroy'])->name('transactions.destroy');
 

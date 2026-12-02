@@ -326,4 +326,39 @@ class TransactionController extends Controller
 
         return back()->with('success', 'Transaction removed from ledger.');
     }
+
+    public function bulkDestroy(Request $request)
+    {
+        $user = $this->currentUser();
+
+        $validated = $request->validate([
+            'transaction_ids' => ['required', 'array', 'min:1'],
+            'transaction_ids.*' => ['integer'],
+        ]);
+
+        $transactions = Transaction::with('receipts')
+            ->where('user_id', $user->id)
+            ->whereIn('id', $validated['transaction_ids'])
+            ->get();
+
+        if ($transactions->isEmpty()) {
+            return back()->with('error', 'No matching transactions found to delete.');
+        }
+
+        $deletedCount = $transactions->count();
+
+        DB::transaction(function () use ($transactions) {
+            foreach ($transactions as $transaction) {
+                foreach ($transaction->receipts as $receipt) {
+                    Storage::disk('public')->delete($receipt->file_path);
+                }
+                $transaction->delete();
+            }
+        });
+
+        return back()->with(
+            'success',
+            $deletedCount . ' ' . Str::plural('transaction', $deletedCount) . ' removed from ledger.'
+        );
+    }
 }
