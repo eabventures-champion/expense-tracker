@@ -79,10 +79,26 @@ class TransactionController extends Controller
         $filteredExpenseTotal = (clone $query)->where('type', 'expense')->sum('amount');
         $filteredIncomeTotal = (clone $query)->where('type', 'income')->sum('amount');
         $filteredIncomeFundedSavings = $this->engine->sumIncomeFundedSavings($user->id, $startDate, $endDate);
-        $filteredNet = UnifiedFinancialEngine::sub(
-            UnifiedFinancialEngine::sub($filteredIncomeTotal, $filteredExpenseTotal),
-            $filteredIncomeFundedSavings
+        $filteredSavingsLoanInflows = ($startDate && $endDate)
+            ? $this->engine->sumSavingsLoanInflows($user->id, $startDate, $endDate)
+            : '0.00';
+        $carriedForwardBalance = $startDate
+            ? $this->engine->calculateCarriedForwardBalance($user->id, $startDate)
+            : '0.00';
+        $carriedFromLabel = $startDate
+            ? Carbon::parse($startDate)->subDay()->format('M')
+            : null;
+        $periodNetOnly = UnifiedFinancialEngine::add(
+            UnifiedFinancialEngine::sub(
+                UnifiedFinancialEngine::sub(
+                    number_format((float) $filteredIncomeTotal, 2, '.', ''),
+                    number_format((float) $filteredExpenseTotal, 2, '.', '')
+                ),
+                $filteredIncomeFundedSavings
+            ),
+            $filteredSavingsLoanInflows
         );
+        $filteredNet = UnifiedFinancialEngine::add($carriedForwardBalance, $periodNetOnly);
 
         $allMatchingTransactions = $query->orderByDesc('transaction_date')
             ->orderByDesc('transaction_time')
@@ -182,6 +198,8 @@ class TransactionController extends Controller
             'filteredExpenseTotal',
             'filteredIncomeTotal',
             'filteredNet',
+            'carriedForwardBalance',
+            'carriedFromLabel',
             'categories',
             'paymentMethods',
             'incomeBreakdown'

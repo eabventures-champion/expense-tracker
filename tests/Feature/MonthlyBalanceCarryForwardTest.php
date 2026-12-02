@@ -130,5 +130,11 @@ class MonthlyBalanceCarryForwardTest extends TestCase
         $tracking->assertOk();
         $tracking->assertSee('Net Balance: GH¢77.87');
         $tracking->assertSee('+GH¢212.87 carried from Nov');
+
+        // Expenses & Receipts Filtered Net Cash Flow also includes carried forward balance
+        $expenses = $this->actingAs($user)->get('/expenses?start_date=2026-12-01&end_date=2026-12-31');
+        $expenses->assertOk();
+        $expenses->assertSee('GH¢77.87');
+        $expenses->assertSee('+GH¢212.87 carried from Nov');
     }
 }

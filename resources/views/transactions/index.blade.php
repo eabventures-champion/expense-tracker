@@ -19,7 +19,17 @@
     <div class="kpi-cell bg-blue">
         <div class="kpi-label">Filtered Net Cash Flow</div>
         <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$filteredNet, 2) }}</div>
-        <div class="kpi-footer"><span>Income minus Expenses (Excludes Auto-Savings)</span></div>
+        <div class="kpi-footer" style="flex-direction: column; align-items: flex-start; gap: 2px;">
+            @if((float)($carriedForwardBalance ?? 0) != 0)
+                @php $txCf = (float) $carriedForwardBalance; @endphp
+                <span class="mono" style="font-size: 10.5px; color: {{ $txCf >= 0 ? 'var(--emerald-dark)' : 'var(--coral-dark)' }}; font-weight: 700;">
+                    {{ $txCf >= 0 ? '+' : '-' }}{{ $user->currency }}{{ number_format(abs($txCf), 2) }} carried from {{ $carriedFromLabel }}
+                </span>
+                <span>Carried balance + Income minus Expenses</span>
+            @else
+                <span>Income minus Expenses (Excludes Auto-Savings)</span>
+            @endif
+        </div>
     </div>
 </div>
 
