@@ -55,6 +55,64 @@
 @endif
 
 <!-- SMART TRANSACTION FILTER BAR (COLLAPSED BY DEFAULT) -->
+<style>
+    .tx-filter-row {
+        display: grid;
+        grid-template-columns: minmax(110px, 1.15fr) minmax(95px, 1fr) minmax(95px, 1fr) minmax(90px, 0.9fr) minmax(115px, 1fr) minmax(115px, 1fr) auto;
+        gap: 8px;
+        align-items: end;
+    }
+    .tx-filter-row.tx-filter-row--with-type {
+        grid-template-columns: minmax(100px, 1.1fr) minmax(85px, 0.9fr) minmax(85px, 0.95fr) minmax(85px, 0.95fr) minmax(85px, 0.85fr) minmax(110px, 1fr) minmax(110px, 1fr) auto;
+    }
+    .tx-filter-row .form-group {
+        min-width: 0;
+        margin: 0;
+    }
+    .tx-filter-row .form-label {
+        font-size: 11px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-bottom: 4px;
+    }
+    .tx-filter-row .form-control {
+        padding: 7px 8px;
+        font-size: 12px;
+        min-width: 0;
+        width: 100%;
+    }
+    .tx-filter-row .tx-filter-actions {
+        display: flex;
+        flex-direction: row;
+        gap: 6px;
+        white-space: nowrap;
+    }
+    .tx-filter-row .tx-filter-actions .btn {
+        padding: 7px 11px;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+    @media (max-width: 1024px) {
+        .tx-filter-row,
+        .tx-filter-row.tx-filter-row--with-type {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+    @media (max-width: 720px) {
+        .tx-filter-row,
+        .tx-filter-row.tx-filter-row--with-type {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .tx-filter-row .tx-filter-actions {
+            width: 100%;
+        }
+        .tx-filter-row .tx-filter-actions .btn {
+            flex: 1;
+            justify-content: center;
+        }
+    }
+</style>
 <section class="section-block theme-ivory always-collapsible-card" id="txFilterSectionCard">
     <div class="section-header collapsible-form-header" onclick="toggleCollapsibleCard('txFilterSectionCard', 'always')" style="flex-wrap: nowrap; gap: 8px;">
         <div style="display: flex; align-items: center; gap: 7px; min-width: 0;">
@@ -70,7 +128,7 @@
         </button>
     </div>
     <div class="section-body collapsible-card-body">
-        <form method="GET" action="{{ url()->current() }}" class="form-grid" style="align-items: end;">
+        <form method="GET" action="{{ url()->current() }}" class="tx-filter-row {{ !$forcedType ? 'tx-filter-row--with-type' : '' }}">
             <div class="form-group">
                 <label class="form-label">Search Keyword / Ref</label>
                 <input type="text" name="q" value="{{ $search }}" class="form-control" placeholder="Title, merchant, note...">
@@ -129,8 +187,8 @@
                 <label class="form-label">To Date</label>
                 <input type="date" name="end_date" id="txFilterEndDate" value="{{ $endDate }}" class="form-control mono" onchange="clearMonthSelectOnCustomDate()">
             </div>
-            <div class="form-group" style="display: flex; flex-direction: row; gap: 6px;">
-                <button type="submit" class="btn btn-plum">Filter Ledger</button>
+            <div class="form-group tx-filter-actions">
+                <button type="submit" class="btn btn-plum">Filter</button>
                 <a href="{{ url()->current() }}" class="btn btn-ivory">Reset</a>
             </div>
         </form>
