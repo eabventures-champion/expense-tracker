@@ -798,6 +798,11 @@
                 @endforeach
             @endif
 
+            @if($upcomingRecurring->isNotEmpty())
+                <div style="font-size: 11px; color: var(--text-muted); background-color: var(--ivory-alt); border: 1px solid var(--ivory-border); border-radius: 8px; padding: 7px 10px;">
+                    🔔 Scheduled recurring bills are <strong>reminders only</strong> — they are not added to your expenses until you click <strong>Mark Paid</strong>.
+                </div>
+            @endif
             @if($partialInstallments->isNotEmpty() && $upcomingRecurring->isNotEmpty())
                 <div style="font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); margin-top: 4px;">
                     Upcoming Scheduled Bills ({{ $upcomingRecurring->count() }})
@@ -807,6 +812,7 @@
             @forelse($upcomingRecurring as $rec)
                 @php
                     $recAmountFloat = (float) $rec->amount;
+                    $recIsFuture = $rec->next_due_date->gt(now()->startOfDay());
                     $nextCycleDate = match ($rec->frequency) {
                         'daily' => $rec->next_due_date->copy()->addDay(),
                         'weekly' => $rec->next_due_date->copy()->addWeek(),
@@ -835,10 +841,12 @@
                                         onclick="togglePartialPayBox('rec-{{ $rec->id }}')">
                                     Part Pay
                                 </button>
-                                <form action="{{ route('recurring.process', $rec) }}" method="POST" style="margin: 0;">
+                                <form action="{{ route('recurring.process', $rec) }}" method="POST" style="margin: 0;"
+                                      onsubmit="return confirm('Mark {{ addslashes($rec->title) }} ({{ $user->currency }}{{ number_format($recAmountFloat, 2) }}) as paid today ({{ now()->format('d M Y') }})? This will add it to your expenses and schedule the next reminder.');">
                                     @csrf
+                                    <input type="hidden" name="post_mode" value="today">
                                     <input type="hidden" name="expected_due_date" value="{{ $rec->next_due_date->toDateString() }}">
-                                    <button type="submit" class="btn btn-emerald btn-sm" style="padding: 3px 9px; font-size: 10.5px;">Post Now</button>
+                                    <button type="submit" class="btn btn-emerald btn-sm" style="padding: 3px 9px; font-size: 10.5px;">Mark Paid</button>
                                 </form>
                             </div>
                         </div>
@@ -866,7 +874,9 @@
                                     <label style="display: block; font-size: 10.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 3px;">Post Date</label>
                                     <select name="post_mode" class="form-control" style="padding: 5px 8px; font-size: 12px;">
                                         <option value="today" selected>Today ({{ now()->format('d M') }})</option>
-                                        <option value="due_date">Due Date ({{ $rec->next_due_date->format('d M') }})</option>
+                                        @if(!$recIsFuture)
+                                            <option value="due_date">Due Date ({{ $rec->next_due_date->format('d M') }})</option>
+                                        @endif
                                     </select>
                                 </div>
                                 <button type="submit" class="btn btn-plum btn-sm" style="padding: 6px 11px; font-size: 11px; height: 32px;">Post Part Pay</button>

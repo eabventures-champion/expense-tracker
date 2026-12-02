@@ -237,7 +237,8 @@
                                         })'>
                                     Part Pay
                                 </button>
-                                <form action="{{ route('recurring.process', $rec) }}" method="POST" style="display:inline; margin: 0;">
+                                <form action="{{ route('recurring.process', $rec) }}" method="POST" style="display:inline; margin: 0;"
+                                      onsubmit="return confirm('Mark {{ addslashes($rec->title) }} ({{ $user->currency }}{{ number_format((float)$rec->amount, 2) }}) as paid today ({{ now()->format('d M Y') }})? This will add it to your expenses and advance the next reminder.');">
                                     @csrf
                                     <input type="hidden" name="post_mode" value="today">
                                     <input type="hidden" name="expected_due_date" value="{{ $rec->next_due_date->toDateString() }}">
@@ -245,10 +246,10 @@
                                             class="btn btn-emerald btn-sm"
                                             style="padding: 3px 8px; font-size: 11px;"
                                             title="Record this installment in the ledger on today's date ({{ now()->format('d M Y') }}) and advance Next Due Date">
-                                        Post Today ({{ now()->format('d M') }})
+                                        Mark Paid Today ({{ now()->format('d M') }})
                                     </button>
                                 </form>
-                                @if($rec->next_due_date->toDateString() !== now()->toDateString())
+                                @if($rec->next_due_date->lt(now()->startOfDay()))
                                     <form action="{{ route('recurring.process', $rec) }}" method="POST" style="display:inline; margin: 0;">
                                         @csrf
                                         <input type="hidden" name="post_mode" value="due_date">
@@ -256,7 +257,7 @@
                                         <button type="submit"
                                                 class="btn btn-plum btn-sm"
                                                 style="padding: 3px 8px; font-size: 11px;"
-                                                title="Record this installment on its scheduled due date ({{ $rec->next_due_date->format('d M Y') }}) and advance Next Due Date">
+                                                title="Record this overdue installment on its past due date ({{ $rec->next_due_date->format('d M Y') }}) and advance Next Due Date">
                                             Post on Due ({{ $rec->next_due_date->format('d M') }})
                                         </button>
                                     </form>

@@ -322,13 +322,21 @@ class PlanningController extends Controller
             'expected_due_date' => ['nullable', 'date'],
         ]);
 
-        $postMode = $validated['post_mode'] ?? 'due_date';
+        $postMode = $validated['post_mode'] ?? 'today';
         $scheduledAmount = number_format($scheduledFloat, 2, '.', '');
         $paidAmount = isset($validated['paid_amount'])
             ? number_format((float) $validated['paid_amount'], 2, '.', '')
             : $scheduledAmount;
         $remainingAmount = UnifiedFinancialEngine::sub($scheduledAmount, $paidAmount);
         $isPartial = (float) $remainingAmount > 0.00;
+
+        if ($postMode === 'due_date' && $recurring->next_due_date->gt(now()->startOfDay())) {
+            return back()->with(
+                'error',
+                "Cannot record '{$recurring->title}' onto a future due date ({$recurring->next_due_date->format('d M Y')}). "
+                . "Upcoming recurring expenses stay as reminders and are only added to your totals when you mark them paid."
+            );
+        }
 
         $dueDateLabel = '';
         $nextDueLabel = '';
@@ -495,7 +503,9 @@ class PlanningController extends Controller
 
             $recurring = $locked->recurringTransaction;
             $title = $recurring?->title ?? 'Recurring Bill';
-            $effectiveDate = $postMode === 'due_date' ? $locked->due_date->copy() : now();
+            $effectiveDate = ($postMode === 'due_date' && $locked->due_date->lte(now()->startOfDay()))
+                ? $locked->due_date->copy()
+                : now();
 
             $actualPay = min((float) $payNow, (float) $locked->remaining_amount);
             $actualPayStr = number_format($actualPay, 2, '.', '');

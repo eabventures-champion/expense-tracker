@@ -140,4 +140,37 @@ class RecurringPartialPaymentTest extends TestCase
         $res->assertSessionHasErrors('paid_amount');
         $this->assertSame(0, Transaction::where('recurring_transaction_id', $recurring->id)->count());
     }
+
+    public function test_future_recurring_bills_are_not_counted_until_paid_and_cannot_post_to_future_due_date(): void
+    {
+        [$user, $recurring] = $this->createUserWithWeeklyOffering();
+        $recurring->update(['next_due_date' => now()->addDays(4)->toDateString()]);
+
+        // Unpaid recurring bill does NOT appear in Expenses This Month
+        $engine = app(\App\Services\UnifiedFinancialEngine::class);
+        $summary = $engine->getExecutiveSummary($user, now());
+        $this->assertSame('0.00', $summary['expenses_month']['current']);
+
+        // Attempting to post onto a future due date is rejected
+        $blocked = $this->actingAs($user)->post(route('recurring.process', $recurring), [
+            'post_mode' => 'due_date',
+            'expected_due_date' => $recurring->next_due_date->toDateString(),
+        ]);
+        $blocked->assertRedirect();
+        $blocked->assertSessionHas('error');
+        $this->assertSame(0, Transaction::where('recurring_transaction_id', $recurring->id)->count());
+
+        // Marking paid (default post_mode) records on today's date, never a future date
+        $paid = $this->actingAs($user)->post(route('recurring.process', $recurring), [
+            'expected_due_date' => $recurring->next_due_date->toDateString(),
+        ]);
+        $paid->assertRedirect();
+        $paid->assertSessionHas('success');
+        $this->assertDatabaseHas('transactions', [
+            'user_id' => $user->id,
+            'recurring_transaction_id' => $recurring->id,
+            'transaction_date' => now()->toDateString(),
+            'amount' => '50.00',
+        ]);
+    }
 }
