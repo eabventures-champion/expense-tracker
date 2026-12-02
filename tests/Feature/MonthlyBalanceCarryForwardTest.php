@@ -170,5 +170,13 @@ class MonthlyBalanceCarryForwardTest extends TestCase
             $titles = $paginator->getCollection()->flatten(1)->pluck('title');
             return $titles->contains('December Groceries') && !$titles->contains('November Expenses');
         });
+
+        // Reports page supports Month & Year filter (e.g. Nov 2026)
+        $novReport = $this->actingAs($user)->get('/reports?month_year=2026-11');
+        $novReport->assertOk();
+        $novReport->assertSee('Itemised Transaction Statement (2026-11-01 to 2026-11-30)');
+        $novReport->assertSee('Nov 2026');
+        $novReport->assertSee('GH¢10,101.00');
+        $novReport->assertSee('GH¢9,888.13');
     }
 }

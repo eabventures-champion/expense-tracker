@@ -5,6 +5,50 @@
 
 @section('content')
 <!-- FILTER & EXPORT TOOLBAR (COLLAPSED ON MOBILE BY DEFAULT) -->
+<style>
+    .reports-filter-row {
+        display: grid;
+        grid-template-columns: minmax(140px, 1.25fr) minmax(120px, 1fr) minmax(120px, 1fr) minmax(110px, 0.95fr) minmax(120px, 1fr) auto;
+        gap: 10px;
+        align-items: end;
+    }
+    .reports-filter-row .form-group {
+        min-width: 0;
+        margin: 0;
+    }
+    .reports-filter-row .form-label {
+        font-size: 11px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-bottom: 4px;
+    }
+    .reports-filter-row .form-control {
+        padding: 7px 9px;
+        font-size: 12px;
+        min-width: 0;
+        width: 100%;
+    }
+    .reports-filter-row .reports-submit-btn {
+        padding: 7px 14px;
+        font-size: 12px;
+        white-space: nowrap;
+        justify-content: center;
+    }
+    @media (max-width: 1024px) {
+        .reports-filter-row {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+    @media (max-width: 720px) {
+        .reports-filter-row {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .reports-filter-row .reports-submit-btn {
+            width: 100%;
+        }
+    }
+</style>
 <section class="section-block theme-ivory mobile-collapsible-card" id="reportsFilterFormCard">
     <div class="section-header reports-card-header" onclick="toggleCollapsibleCard('reportsFilterFormCard', 'mobile')">
         <div class="reports-header-top-row" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; flex: 1;">
@@ -30,7 +74,7 @@
         </div>
     </div>
     <div class="section-body collapsible-card-body">
-        <form method="GET" action="{{ route('reports.index') }}" class="form-grid reports-filter-form" style="align-items: end;">
+        <form method="GET" action="{{ route('reports.index') }}" class="reports-filter-row reports-filter-form">
             <div class="form-group reports-field-full">
                 <label class="form-label">Report Template</label>
                 <select name="report_type" class="form-control">
@@ -45,11 +89,25 @@
             </div>
             <div class="form-group">
                 <label class="form-label">Start Date</label>
-                <input type="date" name="start_date" value="{{ $startDate }}" class="form-control mono">
+                <input type="date" name="start_date" id="reportStartDate" value="{{ $startDate }}" class="form-control mono" onchange="clearReportMonthOnCustomDate()">
             </div>
             <div class="form-group">
                 <label class="form-label">End Date</label>
-                <input type="date" name="end_date" value="{{ $endDate }}" class="form-control mono">
+                <input type="date" name="end_date" id="reportEndDate" value="{{ $endDate }}" class="form-control mono" onchange="clearReportMonthOnCustomDate()">
+            </div>
+            <div class="form-group">
+                <label class="form-label">Month &amp; Year</label>
+                <select name="month_year" id="reportMonthYear" class="form-control" onchange="syncReportDatesFromMonth(this)">
+                    <option value="">Custom Date Range</option>
+                    @foreach($availableMonthOptions as $mOpt)
+                        <option value="{{ $mOpt['value'] }}"
+                                data-start="{{ $mOpt['start'] }}"
+                                data-end="{{ $mOpt['end'] }}"
+                                {{ $selectedMonthYear === $mOpt['value'] ? 'selected' : '' }}>
+                            {{ $mOpt['label'] }}
+                        </option>
+                    @endforeach
+                </select>
             </div>
             <div class="form-group reports-field-full">
                 <label class="form-label">Category Filter</label>
@@ -61,7 +119,7 @@
                 </select>
             </div>
             <div class="form-group reports-field-full">
-                <button type="submit" class="btn btn-plum" style="width: 100%; justify-content: center;">Generate Report</button>
+                <button type="submit" class="btn btn-plum reports-submit-btn">Generate Report</button>
             </div>
         </form>
     </div>
@@ -197,6 +255,27 @@
 
 @push('scripts')
 <script>
+    function syncReportDatesFromMonth(selectEl) {
+        const opt = selectEl.options[selectEl.selectedIndex];
+        const startInput = document.getElementById('reportStartDate');
+        const endInput = document.getElementById('reportEndDate');
+        if (!opt || !startInput || !endInput) return;
+
+        const startVal = opt.getAttribute('data-start');
+        const endVal = opt.getAttribute('data-end');
+        if (startVal && endVal) {
+            startInput.value = startVal;
+            endInput.value = endVal;
+        }
+    }
+
+    function clearReportMonthOnCustomDate() {
+        const monthSelect = document.getElementById('reportMonthYear');
+        if (monthSelect) {
+            monthSelect.value = '';
+        }
+    }
+
     function openCategorySummaryModal() {
         document.getElementById('categorySummaryModal')?.classList.add('open');
     }

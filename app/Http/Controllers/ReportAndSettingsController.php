@@ -6,6 +6,7 @@ use App\Models\ExpenseCategory;
 use App\Models\PaymentMethod;
 use App\Models\Transaction;
 use App\Services\UnifiedFinancialEngine;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -24,11 +25,68 @@ class ReportAndSettingsController extends Controller
         UnifiedFinancialEngine::migrateExistingBankTransactionsToMomo($user->id);
         $now = now();
         $reportType = $request->query('report_type', 'monthly'); // daily, weekly, monthly, annual, category, income_vs_expense, budget
-        $startDate = $request->query('start_date', $now->copy()->startOfMonth()->toDateString());
-        $endDate = $request->query('end_date', $now->copy()->endOfMonth()->toDateString());
+        $monthYearParam = trim((string) $request->query('month_year', ''));
+
+        if ($monthYearParam !== '' && preg_match('/^\d{4}-\d{2}$/', $monthYearParam)) {
+            $monthCarbon = Carbon::createFromFormat('Y-m', $monthYearParam);
+            $startDate = $monthCarbon->copy()->startOfMonth()->toDateString();
+            $endDate = $monthCarbon->copy()->endOfMonth()->toDateString();
+            $year = (int) $monthCarbon->year;
+            $month = (int) $monthCarbon->month;
+        } else {
+            $startDate = $request->query('start_date', $now->copy()->startOfMonth()->toDateString());
+            $endDate = $request->query('end_date', $now->copy()->endOfMonth()->toDateString());
+            $year = (int) $request->query('year', $now->year);
+            $month = (int) $request->query('month', $now->month);
+        }
         $categoryId = $request->query('category_id');
-        $year = (int) $request->query('year', $now->year);
-        $month = (int) $request->query('month', $now->month);
+
+        $selectedMonthYear = '';
+        if ($startDate && $endDate) {
+            try {
+                $sCarbon = Carbon::parse($startDate);
+                $eCarbon = Carbon::parse($endDate);
+                if (
+                    $sCarbon->format('Y-m') === $eCarbon->format('Y-m')
+                    && $sCarbon->toDateString() === $sCarbon->copy()->startOfMonth()->toDateString()
+                    && $eCarbon->toDateString() === $eCarbon->copy()->endOfMonth()->toDateString()
+                ) {
+                    $selectedMonthYear = $sCarbon->format('Y-m');
+                }
+            } catch (\Throwable $e) {
+                $selectedMonthYear = '';
+            }
+        }
+
+        $monthKeys = Transaction::where('user_id', $user->id)
+            ->selectRaw("DATE_FORMAT(transaction_date, '%Y-%m') as ym")
+            ->distinct()
+            ->pluck('ym')
+            ->filter()
+            ->all();
+
+        $currentYear = $now->year;
+        for ($m = 1; $m <= 12; $m++) {
+            $monthKeys[] = sprintf('%04d-%02d', $currentYear, $m);
+        }
+        if ($selectedMonthYear !== '') {
+            $monthKeys[] = $selectedMonthYear;
+        }
+
+        $availableMonthOptions = collect($monthKeys)
+            ->unique()
+            ->sortDesc()
+            ->values()
+            ->map(function (string $ym) {
+                $c = Carbon::createFromFormat('Y-m', $ym);
+                return [
+                    'value' => $ym,
+                    'label' => $c->format('M Y'),
+                    'start' => $c->copy()->startOfMonth()->toDateString(),
+                    'end' => $c->copy()->endOfMonth()->toDateString(),
+                ];
+            })
+            ->all();
 
         $query = Transaction::with(['category', 'subcategory', 'paymentMethod'])
             ->where('user_id', $user->id)
@@ -89,6 +147,8 @@ class ReportAndSettingsController extends Controller
             'reportType',
             'startDate',
             'endDate',
+            'selectedMonthYear',
+            'availableMonthOptions',
             'categoryId',
             'year',
             'month',
@@ -116,8 +176,15 @@ class ReportAndSettingsController extends Controller
         $user = $this->currentUser();
         UnifiedFinancialEngine::migrateExistingBankTransactionsToMomo($user->id);
         $format = $request->query('format', 'csv'); // csv, excel, pdf
-        $startDate = $request->query('start_date', now()->startOfMonth()->toDateString());
-        $endDate = $request->query('end_date', now()->endOfMonth()->toDateString());
+        $monthYearParam = trim((string) $request->query('month_year', ''));
+        if ($monthYearParam !== '' && preg_match('/^\d{4}-\d{2}$/', $monthYearParam)) {
+            $monthCarbon = Carbon::createFromFormat('Y-m', $monthYearParam);
+            $startDate = $monthCarbon->copy()->startOfMonth()->toDateString();
+            $endDate = $monthCarbon->copy()->endOfMonth()->toDateString();
+        } else {
+            $startDate = $request->query('start_date', now()->startOfMonth()->toDateString());
+            $endDate = $request->query('end_date', now()->endOfMonth()->toDateString());
+        }
         $categoryId = $request->query('category_id');
 
         $query = Transaction::with(['category', 'subcategory', 'paymentMethod'])
