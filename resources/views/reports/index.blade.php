@@ -166,13 +166,25 @@
 </div>
 
 <!-- FULL-WIDTH ITEMISED TRANSACTION STATEMENT CARD -->
+@php
+    $reportCategoryGroups = $transactions
+        ->groupBy(fn ($tx) => $tx->type . '|' . ($tx->expense_category_id ?: 'uncat'))
+        ->sortByDesc(fn ($items) => (float) $items->sum('amount'));
+    $defaultExpandedReportCats = $reportCategoryGroups->count() <= 1;
+@endphp
 <section class="section-block theme-ivory">
     <div class="section-header">
         <div>
             <h3 class="section-title">Itemised Transaction Statement ({{ $startDate }} to {{ $endDate }})</h3>
-            <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">{{ $transactions->count() }} reconciled records in selected statement period</div>
+            <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
+                {{ $transactions->count() }} reconciled {{ \Illuminate\Support\Str::plural('record', $transactions->count()) }} across {{ $reportCategoryGroups->count() }} {{ \Illuminate\Support\Str::plural('category', $reportCategoryGroups->count()) }}
+            </div>
         </div>
-        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            @if($reportCategoryGroups->count() > 1)
+                <button type="button" class="btn btn-ivory btn-sm" onclick="toggleAllReportCategories(true)">▾ Expand All</button>
+                <button type="button" class="btn btn-ivory btn-sm" onclick="toggleAllReportCategories(false)">▸ Collapse All</button>
+            @endif
             <button type="button" class="btn btn-plum btn-sm" onclick="openCategorySummaryModal()">
                 Category Expenditure Summary ({{ count($categorySummary) }})
             </button>
@@ -192,27 +204,81 @@
                 </tr>
             </thead>
             <tbody>
-                @forelse($transactions as $tx)
-                    <tr>
-                        <td class="mono" style="font-size: 11.5px; white-space: nowrap;">{{ $tx->transaction_date->format('Y-m-d') }}</td>
-                        <td class="mono" style="font-size: 11px; color: var(--text-muted); white-space: nowrap;">{{ $tx->reference_code }}</td>
-                        <td><strong>{{ $tx->title }}</strong></td>
-                        <td style="white-space: nowrap;">
-                            <span class="cat-badge" style="background-color: var(--ivory-alt);">
-                                <span class="cat-swatch" style="background-color: {{ $tx->category?->color ?? '#2D9F78' }};"></span>
-                                {{ $tx->category?->name ?? 'General' }}
-                            </span>
-                        </td>
-                        <td style="color: var(--text-muted); white-space: nowrap;">{{ $tx->paymentMethod?->name ?? '—' }}</td>
-                        <td style="white-space: nowrap;">
-                            <span class="mono" style="font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 9999px; background-color: {{ $tx->type === 'income' ? 'var(--emerald-soft)' : 'var(--coral-soft)' }}; color: {{ $tx->type === 'income' ? 'var(--emerald-dark)' : 'var(--coral-dark)' }}; text-transform: uppercase;">
-                                {{ $tx->type }}
-                            </span>
-                        </td>
-                        <td class="mono" style="text-align: right; font-weight: 700; white-space: nowrap; color: {{ $tx->type === 'income' ? 'var(--emerald-dark)' : 'var(--coral-dark)' }};">
-                            {{ $tx->type === 'income' ? '+' : '-' }}{{ $user->currency }}{{ number_format((float)$tx->amount, 2) }}
+                @forelse($reportCategoryGroups as $catGroupKey => $catTxs)
+                    @php
+                        $firstCatTx = $catTxs->first();
+                        $catName = $firstCatTx->category?->name ?? 'General';
+                        $catColor = $firstCatTx->category?->color ?? '#2D9F78';
+                        $catType = $firstCatTx->type;
+                        $catTotal = $catTxs->sum(fn ($t) => (float) $t->amount);
+                        $catCount = $catTxs->count();
+                        $rCatDomId = 'rep_cat_' . md5($catGroupKey);
+                    @endphp
+                    <tr class="report-cat-header-row"
+                        data-report-cat-header="{{ $rCatDomId }}"
+                        onclick="toggleReportCategory('{{ $rCatDomId }}')"
+                        style="background-color: var(--ivory-alt); cursor: pointer; border-top: 1px solid var(--ivory-border);">
+                        <td colspan="7" style="padding: 10px 14px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; width: 100%;">
+                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                    <span id="repChev_{{ $rCatDomId }}" class="mono" style="font-size: 12px; font-weight: 800; color: var(--plum); width: 14px; display: inline-block;">
+                                        {{ $defaultExpandedReportCats ? '▾' : '▸' }}
+                                    </span>
+                                    <span class="cat-badge" style="background-color: #FFFFFF; border: 1px solid var(--ivory-border);">
+                                        <span class="cat-swatch" style="background-color: {{ $catColor }};"></span>
+                                        <strong>{{ $catName }}</strong>
+                                    </span>
+                                    <span class="mono" style="font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 9999px; background-color: {{ $catType === 'income' ? 'var(--emerald-soft)' : 'var(--coral-soft)' }}; color: {{ $catType === 'income' ? 'var(--emerald-dark)' : 'var(--coral-dark)' }}; text-transform: uppercase;">
+                                        {{ $catType }}
+                                    </span>
+                                    <span style="font-size: 11.5px; color: var(--text-muted); font-weight: 600;">
+                                        {{ $catCount }} {{ \Illuminate\Support\Str::plural('record', $catCount) }}
+                                    </span>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                    <span class="mono" style="font-size: 12.5px; font-weight: 800; color: {{ $catType === 'income' ? 'var(--emerald-dark)' : 'var(--coral-dark)' }};">
+                                        Category Total: {{ $catType === 'income' ? '+' : '-' }}{{ $user->currency }}{{ number_format($catTotal, 2) }}
+                                    </span>
+                                    <button type="button"
+                                            id="repToggleBtn_{{ $rCatDomId }}"
+                                            class="btn btn-ivory btn-sm"
+                                            style="padding: 3px 9px; font-size: 10.5px;"
+                                            onclick="event.stopPropagation(); toggleReportCategory('{{ $rCatDomId }}')">
+                                        {{ $defaultExpandedReportCats ? 'Hide Rows (' . $catCount . ')' : 'Show Rows (' . $catCount . ')' }}
+                                    </button>
+                                </div>
+                            </div>
                         </td>
                     </tr>
+                    @foreach($catTxs as $tx)
+                        <tr class="report-cat-item-row"
+                            data-report-cat="{{ $rCatDomId }}"
+                            style="{{ $defaultExpandedReportCats ? '' : 'display: none;' }}">
+                            <td class="mono" style="font-size: 11.5px; white-space: nowrap;">{{ $tx->transaction_date->format('Y-m-d') }}</td>
+                            <td class="mono" style="font-size: 11px; color: var(--text-muted); white-space: nowrap;">{{ $tx->reference_code }}</td>
+                            <td>
+                                <strong>{{ $tx->title }}</strong>
+                                @if($tx->subcategory)
+                                    <div style="font-size: 10.5px; color: var(--text-muted);">↳ {{ $tx->subcategory->name }}</div>
+                                @endif
+                            </td>
+                            <td style="white-space: nowrap;">
+                                <span class="cat-badge" style="background-color: var(--ivory-alt);">
+                                    <span class="cat-swatch" style="background-color: {{ $catColor }};"></span>
+                                    {{ $catName }}
+                                </span>
+                            </td>
+                            <td style="color: var(--text-muted); white-space: nowrap;">{{ $tx->paymentMethod?->name ?? '—' }}</td>
+                            <td style="white-space: nowrap;">
+                                <span class="mono" style="font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 9999px; background-color: {{ $tx->type === 'income' ? 'var(--emerald-soft)' : 'var(--coral-soft)' }}; color: {{ $tx->type === 'income' ? 'var(--emerald-dark)' : 'var(--coral-dark)' }}; text-transform: uppercase;">
+                                    {{ $tx->type }}
+                                </span>
+                            </td>
+                            <td class="mono" style="text-align: right; font-weight: 700; white-space: nowrap; color: {{ $tx->type === 'income' ? 'var(--emerald-dark)' : 'var(--coral-dark)' }};">
+                                {{ $tx->type === 'income' ? '+' : '-' }}{{ $user->currency }}{{ number_format((float)$tx->amount, 2) }}
+                            </td>
+                        </tr>
+                    @endforeach
                 @empty
                     <tr>
                         <td colspan="7" style="text-align: center; padding: 24px; color: var(--text-muted);">No transactions recorded in this date range.</td>
@@ -280,6 +346,37 @@
         if (monthSelect) {
             monthSelect.value = '';
         }
+    }
+
+    function toggleReportCategory(catId, forceExpand = null) {
+        const rows = Array.from(document.querySelectorAll('.report-cat-item-row[data-report-cat="' + catId + '"]'));
+        if (rows.length === 0) return;
+
+        const isCurrentlyHidden = rows[0].style.display === 'none';
+        const shouldExpand = forceExpand !== null ? forceExpand : isCurrentlyHidden;
+
+        rows.forEach(function (r) {
+            r.style.display = shouldExpand ? '' : 'none';
+        });
+
+        const chev = document.getElementById('repChev_' + catId);
+        if (chev) {
+            chev.textContent = shouldExpand ? '▾' : '▸';
+        }
+
+        const btn = document.getElementById('repToggleBtn_' + catId);
+        if (btn) {
+            btn.textContent = (shouldExpand ? 'Hide Rows (' : 'Show Rows (') + rows.length + ')';
+        }
+    }
+
+    function toggleAllReportCategories(expand) {
+        document.querySelectorAll('[data-report-cat-header]').forEach(function (hdr) {
+            const catId = hdr.getAttribute('data-report-cat-header');
+            if (catId) {
+                toggleReportCategory(catId, expand);
+            }
+        });
     }
 
     function openCategorySummaryModal() {
