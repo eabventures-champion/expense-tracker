@@ -75,8 +75,9 @@ class DashboardController extends Controller
             ->flatten(1)
             ->values();
 
-        // Period-specific transaction lists for the clickable KPI card modals (Today, This Week, This Month/Range, This Year, Period Income)
+        // Period-specific transaction lists for the clickable KPI card modals (Today, Yesterday, This Week, This Month/Range, This Year, Period Income)
         $todayDateStr = $referenceCarbon->toDateString();
+        $yesterdayDateStr = $referenceCarbon->copy()->subDay()->toDateString();
         $weekStartStr = $referenceCarbon->copy()->startOfWeek(Carbon::SUNDAY)->toDateString();
         $weekEndStr = $referenceCarbon->copy()->endOfWeek(Carbon::SATURDAY)->toDateString();
         $monthStartStr = $horizonStartDate;
@@ -128,6 +129,21 @@ class DashboardController extends Controller
         $kpiExpensesToday = $kpiExpensesYear->filter(function (Transaction $tx) use ($todayDateStr) {
             return $tx->transaction_date->toDateString() === $todayDateStr;
         })->values();
+
+        if ($yesterdayDateStr < $yearStartStr || $yesterdayDateStr > $yearEndStr) {
+            $kpiExpensesYesterday = Transaction::with(['category', 'subcategory', 'paymentMethod'])
+                ->where('user_id', $user->id)
+                ->where('type', 'expense')
+                ->whereBetween('transaction_date', [$yesterdayDateStr, $yesterdayDateStr])
+                ->orderByDesc('transaction_date')
+                ->orderByDesc('transaction_time')
+                ->orderByDesc('id')
+                ->get();
+        } else {
+            $kpiExpensesYesterday = $kpiExpensesYear->filter(function (Transaction $tx) use ($yesterdayDateStr) {
+                return $tx->transaction_date->toDateString() === $yesterdayDateStr;
+            })->values();
+        }
 
         $kpiIncomeMonth = Transaction::with(['category', 'subcategory', 'paymentMethod'])
             ->where('user_id', $user->id)
@@ -192,6 +208,7 @@ class DashboardController extends Controller
             'insights',
             'recentTransactions',
             'kpiExpensesToday',
+            'kpiExpensesYesterday',
             'kpiExpensesWeek',
             'kpiExpensesMonth',
             'kpiExpensesYear',

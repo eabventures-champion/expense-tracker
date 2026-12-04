@@ -399,6 +399,7 @@ class UnifiedFinancialEngine
         $now = ($referenceDate ?? Carbon::now())->copy();
         $todayStr = $now->toDateString();
         $yesterdayStr = $now->copy()->subDay()->toDateString();
+        $dayBeforeYesterdayStr = $now->copy()->subDays(2)->toDateString();
 
         // Week ranges (Sunday to Saturday)
         $weekStart = $now->copy()->startOfWeek(Carbon::SUNDAY)->toDateString();
@@ -443,9 +444,10 @@ class UnifiedFinancialEngine
         $prevYearStart = $now->copy()->subYear()->startOfYear()->toDateString();
         $prevYearEnd = $now->copy()->subYear()->endOfYear()->toDateString();
 
-        // 1. Total Expenses Today
+        // 1. Total Expenses Today & Yesterday
         $expensesToday = $this->sumTransactions($user->id, 'expense', $todayStr, $todayStr);
         $expensesYesterday = $this->sumTransactions($user->id, 'expense', $yesterdayStr, $yesterdayStr);
+        $expensesDayBeforeYesterday = $this->sumTransactions($user->id, 'expense', $dayBeforeYesterdayStr, $dayBeforeYesterdayStr);
 
         // 2. Total Expenses This Week
         $expensesThisWeek = $this->sumTransactions($user->id, 'expense', $weekStart, $weekEnd);
@@ -518,6 +520,15 @@ class UnifiedFinancialEngine
             'expenses_today' => array_merge(
                 self::percentageChange($expensesToday, $expensesYesterday),
                 ['label' => 'Total Expenses Today', 'comparison_label' => 'vs yesterday (' . $now->copy()->subDay()->format('d M') . ')']
+            ),
+            'expenses_yesterday' => array_merge(
+                self::percentageChange($expensesYesterday, $expensesDayBeforeYesterday),
+                [
+                    'label' => 'Expenses Yesterday',
+                    'date_label' => $now->copy()->subDay()->format('l, j F Y'),
+                    'short_date' => $now->copy()->subDay()->format('d M'),
+                    'comparison_label' => 'vs ' . $now->copy()->subDays(2)->format('d M'),
+                ]
             ),
             'expenses_week' => array_merge(
                 self::percentageChange($expensesThisWeek, $expensesLastWeek),

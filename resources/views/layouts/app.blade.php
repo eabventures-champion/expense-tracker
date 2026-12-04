@@ -863,10 +863,52 @@
         }
 
         /* MODERN KPI CARDS GRID */
+        .kpi-dashboard-stack {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
         .kpi-grid {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
+            grid-template-columns: repeat(4, minmax(0, 1fr));
             gap: 16px;
+        }
+
+        .kpi-grid.kpi-grid-5 {
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 12px;
+        }
+
+        .kpi-grid.kpi-grid-5 .kpi-cell {
+            padding: 15px 14px;
+            min-width: 0;
+        }
+
+        .kpi-grid.kpi-grid-5 .kpi-top {
+            gap: 6px;
+        }
+
+        .kpi-grid.kpi-grid-5 .kpi-label {
+            font-size: 11px;
+            line-height: 1.25;
+        }
+
+        .kpi-grid.kpi-grid-5 .delta-tag {
+            font-size: 10px;
+            padding: 2px 6px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .kpi-grid.kpi-grid-5 .kpi-amount {
+            font-size: clamp(15px, 1.35vw, 19.5px);
+            word-break: break-word;
+        }
+
+        .kpi-grid.kpi-grid-5 .kpi-footer {
+            font-size: 10.5px;
+            gap: 4px;
         }
 
         .kpi-cell {
@@ -1423,7 +1465,7 @@
 
         /* TABLET & MOBILE RESPONSIVENESS */
         @media (max-width: 1180px) {
-            .kpi-grid:not(.kpi-grid-3) { grid-template-columns: repeat(2, 1fr) !important; }
+            .kpi-grid:not(.kpi-grid-3) { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
             .kpi-grid.kpi-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
             .grid-2, .grid-3, .grid-sidebar-right { grid-template-columns: 1fr; }
         }
@@ -2258,8 +2300,13 @@
         }
 
         @media (max-width: 580px) {
+            .kpi-dashboard-stack {
+                gap: 9px;
+            }
+
             .kpi-grid,
             .kpi-grid.kpi-grid-3,
+            .kpi-grid.kpi-grid-5,
             .kpi-grid.kpi-grid-dashboard {
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
                 gap: 9px;

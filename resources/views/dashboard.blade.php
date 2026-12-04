@@ -48,69 +48,89 @@
     </form>
 </div>
 
-<!-- 8 KEY FINANCIAL INDICATORS WITH PERIOD COMPARISONS -->
-<div class="kpi-grid kpi-grid-dashboard">
-    <!-- 1. Total Expenses Today (CLICKABLE TO VIEW ITEMS MODAL) -->
-    <div class="kpi-cell bg-plum" onclick="openKpiBreakdownModal('today')" style="cursor: pointer;" title="Click to view Expenses Today items">
-        <div class="kpi-top">
-            <span class="kpi-label">Expenses Today</span>
-            <span class="delta-tag {{ $summary['expenses_today']['direction'] === 'up' ? 'up-bad' : 'down-good' }}">
-                {{ $summary['expenses_today']['direction'] === 'up' ? '▲' : '▼' }} {{ abs($summary['expenses_today']['percentage']) }}%
-            </span>
+<!-- 9 KEY FINANCIAL INDICATORS WITH PERIOD COMPARISONS -->
+<div class="kpi-dashboard-stack">
+    <!-- ROW 1: 5 EXPENSE CARDS (TODAY -> YESTERDAY -> THIS WEEK -> THIS MONTH -> THIS YEAR) -->
+    <div class="kpi-grid kpi-grid-5 kpi-grid-dashboard">
+        <!-- 1. Total Expenses Today (CLICKABLE TO VIEW ITEMS MODAL) -->
+        <div class="kpi-cell bg-plum" onclick="openKpiBreakdownModal('today')" style="cursor: pointer;" title="Click to view Expenses Today items">
+            <div class="kpi-top">
+                <span class="kpi-label">Expenses Today</span>
+                <span class="delta-tag {{ $summary['expenses_today']['direction'] === 'up' ? 'up-bad' : 'down-good' }}">
+                    {{ $summary['expenses_today']['direction'] === 'up' ? '▲' : '▼' }} {{ abs($summary['expenses_today']['percentage']) }}%
+                </span>
+            </div>
+            <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$summary['expenses_today']['current'], 2) }}</div>
+            <div class="kpi-footer">
+                <span>{{ $summary['expenses_today']['comparison_label'] }}</span>
+                <span class="mono" style="color: var(--emerald-dark); font-weight: 700;">View ({{ $kpiExpensesToday->count() }}) ↗</span>
+            </div>
         </div>
-        <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$summary['expenses_today']['current'], 2) }}</div>
-        <div class="kpi-footer">
-            <span>{{ $summary['expenses_today']['comparison_label'] }}</span>
-            <span class="mono" style="color: var(--emerald-dark); font-weight: 700;">View ({{ $kpiExpensesToday->count() }}) ↗</span>
+
+        <!-- 2. Total Expenses Yesterday (CLICKABLE TO VIEW ITEMS MODAL) -->
+        <div class="kpi-cell bg-rose" onclick="openKpiBreakdownModal('yesterday')" style="cursor: pointer;" title="Click to view Expenses Yesterday items">
+            <div class="kpi-top">
+                <span class="kpi-label">Expenses Yesterday</span>
+                <span class="delta-tag {{ $summary['expenses_yesterday']['direction'] === 'up' ? 'up-bad' : 'down-good' }}">
+                    {{ $summary['expenses_yesterday']['direction'] === 'up' ? '▲' : '▼' }} {{ abs($summary['expenses_yesterday']['percentage']) }}%
+                </span>
+            </div>
+            <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$summary['expenses_yesterday']['current'], 2) }}</div>
+            <div class="kpi-footer">
+                <span>{{ $summary['expenses_yesterday']['comparison_label'] }}</span>
+                <span class="mono" style="color: var(--rose); font-weight: 700;">View ({{ $kpiExpensesYesterday->count() }}) ↗</span>
+            </div>
+        </div>
+
+        <!-- 3. Total Expenses This Week (CLICKABLE TO VIEW ITEMS MODAL) -->
+        <div class="kpi-cell bg-charcoal" onclick="openKpiBreakdownModal('week')" style="cursor: pointer;" title="Click to view Expenses This Week items">
+            <div class="kpi-top">
+                <span class="kpi-label">Expenses This Week</span>
+                <span class="delta-tag {{ $summary['expenses_week']['direction'] === 'up' ? 'up-bad' : 'down-good' }}">
+                    {{ $summary['expenses_week']['direction'] === 'up' ? '▲' : '▼' }} {{ abs($summary['expenses_week']['percentage']) }}%
+                </span>
+            </div>
+            <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$summary['expenses_week']['current'], 2) }}</div>
+            <div class="kpi-footer">
+                <span>{{ $summary['expenses_week']['comparison_label'] }}</span>
+                <span class="mono" style="color: var(--mustard-dark); font-weight: 700;">View ({{ $kpiExpensesWeek->count() }}) ↗</span>
+            </div>
+        </div>
+
+        <!-- 4. Total Expenses This Month / Selected Range (CLICKABLE TO VIEW ITEMS MODAL) -->
+        <div class="kpi-cell bg-coral" onclick="openKpiBreakdownModal('month')" style="cursor: pointer;" title="Click to view Expenses in selected period">
+            <div class="kpi-top">
+                <span class="kpi-label">{{ !empty($summary['is_custom_range']) ? $summary['expenses_month']['label'] : 'Expenses This Month' }}</span>
+                <span class="delta-tag {{ $summary['expenses_month']['direction'] === 'up' ? 'up-bad' : 'down-good' }}">
+                    {{ $summary['expenses_month']['direction'] === 'up' ? '▲' : '▼' }} {{ abs($summary['expenses_month']['percentage']) }}%
+                </span>
+            </div>
+            <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$summary['expenses_month']['current'], 2) }}</div>
+            <div class="kpi-footer">
+                <span>{{ $summary['expenses_month']['comparison_label'] }}</span>
+                <span class="mono" style="color: var(--coral-dark); font-weight: 700;">View ({{ $kpiExpensesMonth->count() }}) ↗</span>
+            </div>
+        </div>
+
+        <!-- 5. Total Expenses This Year (CLICKABLE TO VIEW ITEMS MODAL) -->
+        <div class="kpi-cell bg-plum" onclick="openKpiBreakdownModal('year')" style="cursor: pointer;" title="Click to view Expenses This Year items">
+            <div class="kpi-top">
+                <span class="kpi-label">Expenses This Year ({{ $summary['year_label'] }})</span>
+                <span class="delta-tag {{ $summary['expenses_year']['direction'] === 'up' ? 'up-bad' : 'down-good' }}">
+                    {{ $summary['expenses_year']['direction'] === 'up' ? '▲' : '▼' }} {{ abs($summary['expenses_year']['percentage']) }}%
+                </span>
+            </div>
+            <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$summary['expenses_year']['current'], 2) }}</div>
+            <div class="kpi-footer">
+                <span>{{ $summary['expenses_year']['comparison_label'] }}</span>
+                <span class="mono" style="color: var(--plum); font-weight: 700;">View ({{ $kpiExpensesYear->count() }}) ↗</span>
+            </div>
         </div>
     </div>
 
-    <!-- 2. Total Expenses This Week (CLICKABLE TO VIEW ITEMS MODAL) -->
-    <div class="kpi-cell bg-charcoal" onclick="openKpiBreakdownModal('week')" style="cursor: pointer;" title="Click to view Expenses This Week items">
-        <div class="kpi-top">
-            <span class="kpi-label">Expenses This Week</span>
-            <span class="delta-tag {{ $summary['expenses_week']['direction'] === 'up' ? 'up-bad' : 'down-good' }}">
-                {{ $summary['expenses_week']['direction'] === 'up' ? '▲' : '▼' }} {{ abs($summary['expenses_week']['percentage']) }}%
-            </span>
-        </div>
-        <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$summary['expenses_week']['current'], 2) }}</div>
-        <div class="kpi-footer">
-            <span>{{ $summary['expenses_week']['comparison_label'] }}</span>
-            <span class="mono" style="color: var(--mustard-dark); font-weight: 700;">View ({{ $kpiExpensesWeek->count() }}) ↗</span>
-        </div>
-    </div>
-
-    <!-- 3. Total Expenses This Month / Selected Range (CLICKABLE TO VIEW ITEMS MODAL) -->
-    <div class="kpi-cell bg-coral" onclick="openKpiBreakdownModal('month')" style="cursor: pointer;" title="Click to view Expenses in selected period">
-        <div class="kpi-top">
-            <span class="kpi-label">{{ !empty($summary['is_custom_range']) ? $summary['expenses_month']['label'] : 'Expenses This Month' }}</span>
-            <span class="delta-tag {{ $summary['expenses_month']['direction'] === 'up' ? 'up-bad' : 'down-good' }}">
-                {{ $summary['expenses_month']['direction'] === 'up' ? '▲' : '▼' }} {{ abs($summary['expenses_month']['percentage']) }}%
-            </span>
-        </div>
-        <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$summary['expenses_month']['current'], 2) }}</div>
-        <div class="kpi-footer">
-            <span>{{ $summary['expenses_month']['comparison_label'] }}</span>
-            <span class="mono" style="color: var(--coral-dark); font-weight: 700;">View ({{ $kpiExpensesMonth->count() }}) ↗</span>
-        </div>
-    </div>
-
-    <!-- 4. Total Expenses This Year (CLICKABLE TO VIEW ITEMS MODAL) -->
-    <div class="kpi-cell bg-plum" onclick="openKpiBreakdownModal('year')" style="cursor: pointer;" title="Click to view Expenses This Year items">
-        <div class="kpi-top">
-            <span class="kpi-label">Expenses This Year ({{ $summary['year_label'] }})</span>
-            <span class="delta-tag {{ $summary['expenses_year']['direction'] === 'up' ? 'up-bad' : 'down-good' }}">
-                {{ $summary['expenses_year']['direction'] === 'up' ? '▲' : '▼' }} {{ abs($summary['expenses_year']['percentage']) }}%
-            </span>
-        </div>
-        <div class="kpi-amount">{{ $user->currency }}{{ number_format((float)$summary['expenses_year']['current'], 2) }}</div>
-        <div class="kpi-footer">
-            <span>{{ $summary['expenses_year']['comparison_label'] }}</span>
-            <span class="mono" style="color: var(--plum); font-weight: 700;">View ({{ $kpiExpensesYear->count() }}) ↗</span>
-        </div>
-    </div>
-
-    <!-- 5. Total Income (CLICKABLE TO VIEW ITEMS MODAL) -->
+    <!-- ROW 2: INCOME, NET BALANCE, SAVINGS & BUDGET -->
+    <div class="kpi-grid kpi-grid-dashboard">
+        <!-- 6. Total Income (CLICKABLE TO VIEW ITEMS MODAL) -->
     <div class="kpi-cell bg-emerald" onclick="openKpiBreakdownModal('income')" style="cursor: pointer;" title="Click to view Monthly Income items">
         <div class="kpi-top">
             <span class="kpi-label">{{ $summary['income_month']['label'] }}</span>
@@ -217,6 +237,7 @@
             <span>Limit: {{ $user->currency }}{{ number_format((float)$summary['budget_remaining']['limit'], 2) }}</span>
             <a href="{{ route('budgets.index') }}">Adjust →</a>
         </div>
+    </div>
     </div>
 </div>
 
@@ -1018,7 +1039,7 @@
     </div>
 </div>
 
-<!-- CLICKABLE KPI CARD ITEMS BREAKDOWN MODAL (EXPENSES TODAY, THIS WEEK, THIS MONTH, THIS YEAR, & MONTHLY INCOME) -->
+<!-- CLICKABLE KPI CARD ITEMS BREAKDOWN MODAL (EXPENSES TODAY, YESTERDAY, THIS WEEK, THIS MONTH, THIS YEAR, & MONTHLY INCOME) -->
 @php
     $kpiModalPeriods = [
         'today' => [
@@ -1028,6 +1049,15 @@
             'previous' => $summary['expenses_today']['previous'],
             'comp_label' => $summary['expenses_today']['comparison_label'],
             'items' => $kpiExpensesToday,
+            'type' => 'expense',
+        ],
+        'yesterday' => [
+            'title' => 'Expenses Yesterday — ' . $summary['expenses_yesterday']['date_label'],
+            'badge' => 'Previous Day Ledger',
+            'total' => $summary['expenses_yesterday']['current'],
+            'previous' => $summary['expenses_yesterday']['previous'],
+            'comp_label' => $summary['expenses_yesterday']['comparison_label'],
+            'items' => $kpiExpensesYesterday,
             'type' => 'expense',
         ],
         'week' => [
@@ -1087,6 +1117,9 @@
             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background-color: var(--ivory); padding: 6px; border-radius: 11px; border: 1px solid var(--ivory-border);">
                 <button type="button" id="kpiTabBtn_today" class="btn btn-sm kpi-period-tab-btn btn-plum" onclick="openKpiBreakdownModal('today')">
                     Expenses Today ({{ $kpiExpensesToday->count() }})
+                </button>
+                <button type="button" id="kpiTabBtn_yesterday" class="btn btn-sm kpi-period-tab-btn btn-ivory" onclick="openKpiBreakdownModal('yesterday')">
+                    Expenses Yesterday ({{ $kpiExpensesYesterday->count() }})
                 </button>
                 <button type="button" id="kpiTabBtn_week" class="btn btn-sm kpi-period-tab-btn btn-ivory" onclick="openKpiBreakdownModal('week')">
                     Expenses This Week ({{ $kpiExpensesWeek->count() }})
@@ -1290,6 +1323,7 @@
 
     const kpiPeriodMeta = {
         today: { title: @json($kpiModalPeriods['today']['title']), badge: @json($kpiModalPeriods['today']['badge']) },
+        yesterday: { title: @json($kpiModalPeriods['yesterday']['title']), badge: @json($kpiModalPeriods['yesterday']['badge']) },
         week: { title: @json($kpiModalPeriods['week']['title']), badge: @json($kpiModalPeriods['week']['badge']) },
         month: { title: @json($kpiModalPeriods['month']['title']), badge: @json($kpiModalPeriods['month']['badge']) },
         year: { title: @json($kpiModalPeriods['year']['title']), badge: @json($kpiModalPeriods['year']['badge']) },
